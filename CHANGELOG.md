@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **A Vietnamese translation of the README** (README.vi.md), linked from the top of the English one.
+
 ### Changed
 
 - hop's shrink tool can see the eMMC storage of older Atom and Celeron laptops, and shows how far it has got while it shrinks. This comes with the next shrink image, shrink-2: 0.3.6 still uses shrink-1, which was tested end to end.
