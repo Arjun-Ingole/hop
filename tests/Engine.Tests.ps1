@@ -2958,6 +2958,71 @@ Describe 'The copy the tasks run' {
     }
 }
 
+Describe 'Registering the task that opens hop after a restart' {
+    BeforeAll {
+        # Pester needs commands to mock even on systems without the ScheduledTasks module.
+        if ([Environment]::OSVersion.Platform -ne 'Win32NT') {
+            function New-ScheduledTaskSettingsSet {
+                param([switch]$AllowStartIfOnBatteries, [switch]$DontStopIfGoingOnBatteries, $ExecutionTimeLimit, $MultipleInstances)
+                throw 'Expected a mock'
+            }
+            function New-ScheduledTaskAction { param($Execute, $Argument) throw 'Expected a mock' }
+            function New-ScheduledTaskTrigger {
+                param([switch]$AtLogOn, $User, [switch]$AtStartup, [switch]$Once, $At, $RepetitionInterval)
+                throw 'Expected a mock'
+            }
+            function New-ScheduledTaskPrincipal { param($UserId, $LogonType, $RunLevel) throw 'Expected a mock' }
+            function Register-ScheduledTask {
+                [CmdletBinding()]
+                param($TaskName, [switch]$Force, $Settings, $Action, $Trigger, $Principal)
+                throw 'Expected a mock'
+            }
+        }
+        $roomUserSid = 'S-1-5-21-1-2-3-1001'
+        $roomUserName = 'PC\user'
+        $exe = 'C:\ProgramData\hop-restart-x\hop.exe'
+    }
+    BeforeEach {
+        Mock Get-RoomTaskIdentity { [pscustomobject]@{ User = @{ Value = $roomUserSid }; Name = $roomUserName } }
+        Mock New-ScheduledTaskSettingsSet { [pscustomobject]@{} }
+        Mock New-ScheduledTaskAction { [pscustomobject]@{ Execute = $Execute; Arguments = $Argument } }
+        Mock New-ScheduledTaskTrigger { [pscustomobject]@{ UserId = $User; Delay = ''; Repetition = $null } }
+        Mock New-ScheduledTaskPrincipal { [pscustomobject]@{ UserId = $UserId; LogonType = $LogonType; RunLevel = $RunLevel } }
+        Mock Register-ScheduledTask { } -RemoveParameterType @('Settings', 'Action', 'Trigger', 'Principal')
+    }
+    It 'registers the logon task once with the account SID when Windows accepts it' {
+        Set-RoomTasks $exe
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter { $TaskName -eq $ResumeTaskName }
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+            $TaskName -eq $ResumeTaskName -and $Trigger.UserId -eq $roomUserSid -and $Principal.UserId -eq $roomUserSid
+        }
+    }
+    It 'retries the logon task with the account name and registers the restore task' {
+        Mock Register-ScheduledTask { throw 'The parameter is incorrect.' } -ParameterFilter {
+            $TaskName -eq $ResumeTaskName -and $Principal.UserId -eq $roomUserSid
+        }
+        Set-RoomTasks $exe
+        Should -Invoke Register-ScheduledTask -Times 2 -Exactly -ParameterFilter { $TaskName -eq $ResumeTaskName }
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+            $TaskName -eq $ResumeTaskName -and $Trigger.UserId -eq $roomUserName -and $Principal.UserId -eq $roomUserName
+        }
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+            $TaskName -eq $RestoreTaskName -and $Principal.UserId -eq 'S-1-5-18' -and $Action.Arguments -eq $RestoreArgument
+        }
+    }
+    It 'reports both errors when Windows refuses both forms of the account' {
+        Mock Register-ScheduledTask { throw 'The parameter is incorrect.' } -ParameterFilter {
+            $TaskName -eq $ResumeTaskName -and $Principal.UserId -eq $roomUserSid
+        }
+        Mock Register-ScheduledTask { throw 'Access is denied.' } -ParameterFilter {
+            $TaskName -eq $ResumeTaskName -and $Principal.UserId -eq $roomUserName
+        }
+        { Set-RoomTasks $exe } | Should -Throw '*The parameter is incorrect.*Access is denied.*'
+        Should -Invoke Register-ScheduledTask -Times 2 -Exactly -ParameterFilter { $TaskName -eq $ResumeTaskName }
+        Should -Invoke Register-ScheduledTask -Times 0 -Exactly -ParameterFilter { $TaskName -eq $RestoreTaskName }
+    }
+}
+
 Describe 'Holding the ISO from its check to its copy' {
     BeforeAll { $path = Join-Path $TestDrive 'held.iso' }
     # Only Windows enforces what a handle shares.

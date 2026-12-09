@@ -18,6 +18,10 @@
 - Make room no longer aborts if clearing the change journal writes an error message, and shows its notice straight away if restoring settings gave up on startup.
 - Firmware boot entries split across multiple file-path nodes, oversized firmware variables, duplicate `BootOrder` entries, and truncated 64-bit EFI headers are handled without failing.
 
+### Fixed
+
+- Make room can restart on PCs where Windows refuses to set up its sign-in task by account ID, as can happen with a Microsoft account (issue #24). hop tries the account name when that happens.
+
 ## 0.3.5 - 2026-11-28
 
 ### Added

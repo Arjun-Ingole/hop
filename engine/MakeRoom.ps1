@@ -312,14 +312,36 @@ function Get-RestartCopy {
     [Hop.RestartCopy]::Create($ProgramData)
 }
 
+function Get-RoomTaskIdentity {
+    [Security.Principal.WindowsIdentity]::GetCurrent()
+}
+
 function Set-RoomTasks([string]$Exe) {
-    # By SID: a work account's name, such as AzureAD\Name, isn't always one Task Scheduler can look up.
-    $user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $identity = Get-RoomTaskIdentity
+    # Task Scheduler can't always look up a work account by name, such as AzureAD\Name.
+    $user = $identity.User.Value
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
-    Register-ScheduledTask -TaskName $ResumeTaskName -Force -Settings $settings `
-        -Action (New-ScheduledTaskAction -Execute $Exe) `
-        -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $user) `
-        -Principal (New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest) | Out-Null
+    $resume = @{
+        TaskName = $ResumeTaskName
+        Force = $true
+        Settings = $settings
+        Action = (New-ScheduledTaskAction -Execute $Exe)
+        Trigger = (New-ScheduledTaskTrigger -AtLogOn -User $user)
+        Principal = (New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest)
+    }
+    try {
+        Register-ScheduledTask @resume -ErrorAction Stop | Out-Null
+    } catch {
+        $sidError = $_.Exception.Message
+        try {
+            $user = $identity.Name
+            $resume.Trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+            $resume.Principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
+            Register-ScheduledTask @resume -ErrorAction Stop | Out-Null
+        } catch {
+            throw "Windows couldn't set up the task that opens hop after a restart. Copy hop's bug report and open an issue. Account ID (SID): $sidError Account name: $($_.Exception.Message)"
+        }
+    }
     # While hop is open it leaves things alone, so it keeps trying until hop has gone.
     $trigger = New-ScheduledTaskTrigger -AtStartup
     $trigger.Delay = 'PT20M'
