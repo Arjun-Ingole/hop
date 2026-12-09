@@ -6,6 +6,10 @@
 
 - hop's shrink tool can see the eMMC storage of older Atom and Celeron laptops, and shows how far it has got while it shrinks. This comes with the next shrink image, shrink-2: 0.3.5 still uses shrink-1, which was tested end to end.
 
+### Fixed
+
+- Make room can restart on PCs where Windows refuses to set up its sign-in task by account ID, as can happen with a Microsoft account (issue #24). hop tries the account name when that happens.
+
 ## 0.3.5 - 2026-11-28
 
 ### Added
