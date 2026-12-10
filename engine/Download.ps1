@@ -244,7 +244,8 @@ function Invoke-Curl([string]$Url, [string]$Part, [int64]$Total, [string]$Name, 
     if ($NoRevocationCheck) { $curlArgs = @('--ssl-no-revoke') + $curlArgs }
     $proxy = Get-CurlProxy $Url
     # An empty -U : means sign in to the proxy as the current Windows user.
-    if ($proxy -and $proxy -notmatch '[\s"\x00-\x1f]') { $curlArgs = @('--proxy', "`"$proxy`"", '--proxy-anyauth', '-U', ':') + $curlArgs }
+    if ($proxy -and $proxy -match '[\s"\x00-\x1f]') { Write-Log "Not using Windows' proxy for this download: its address has a space or quote in it."; $proxy = $null }
+    if ($proxy) { $curlArgs = @('--proxy', "`"$proxy`"", '--proxy-anyauth', '-U', ':') + $curlArgs }
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = Get-SystemTool 'curl.exe'
     $psi.Arguments = $curlArgs -join ' '
@@ -272,7 +273,7 @@ function Invoke-Curl([string]$Url, [string]$Part, [int64]$Total, [string]$Name, 
         $proc.WaitForExit()
         $code = $proc.ExitCode
         if ($code -ne 0) {
-            $stderr = if ($stderrTask.Wait(2000)) { $stderrTask.Result } else { '' }
+            $stderr = try { if ($stderrTask.Wait(2000)) { $stderrTask.Result } else { '' } } catch { '' }
             $said = @($stderr -split '\r?\n' | Where-Object { $_.Trim() }) | Select-Object -Last 1
             if ($said) { Write-Log "curl: $($said.Trim())" }
         }

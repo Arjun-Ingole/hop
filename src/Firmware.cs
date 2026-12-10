@@ -319,7 +319,8 @@ namespace Hop
 
         static byte[] Read(string name)
         {
-            for (int capacity = 8192; capacity <= 262144; capacity *= 4)
+            // Bigger each time, up to 256 KB. One it still can't hold is an error, never "not there": that would free its number.
+            foreach (int capacity in new[] { 8192, 32768, 131072, 262144 })
             {
                 var buffer = new byte[capacity];
                 uint length = GetFirmwareEnvironmentVariable(name, GlobalVariables, buffer, (uint)buffer.Length);
@@ -334,7 +335,7 @@ namespace Hop
                 if (error == ErrorInsufficientBuffer && capacity < 262144) continue;
                 throw new Win32Exception(error, $"Could not read the firmware variable {name}. {WindowsError(error)}");
             }
-            return null;
+            throw new Win32Exception(ErrorInsufficientBuffer, $"Could not read the firmware variable {name}. {WindowsError(ErrorInsufficientBuffer)}");
         }
 
         // For listing: one variable the firmware won't hand over shouldn't hide the others.

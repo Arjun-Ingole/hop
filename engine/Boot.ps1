@@ -27,7 +27,11 @@ function Use-Esp([scriptblock]$Action) {
         if (-not $foreign) { try { & $mountvol "$($letter):" /d 2>$null | Out-Null } catch { } }
         throw 'Could not open the EFI system partition. Security software may be blocking it: turn that off for a moment and try again.'
     }
-    try { & $Action "$($letter):\" } finally { try { & $mountvol "$($letter):" /d 2>$null | Out-Null } catch { } }
+    try { & $Action "$($letter):\" } finally {
+        # Its own error mustn't replace the action's, but a partition left with a letter should be in the log.
+        try { & $mountvol "$($letter):" /d 2>$null | Out-Null; if ($LASTEXITCODE -ne 0) { Write-Log "Could not take the letter $($letter): off the EFI system partition (mountvol said $LASTEXITCODE)." } }
+        catch { Write-Log "Could not take the letter $($letter): off the EFI system partition: $($_.Exception.Message)" }
+    }
 }
 
 # The partition numbers Linux's boot files on the EFI partition name, for those that find Linux by its number rather than
