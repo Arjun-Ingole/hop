@@ -6,7 +6,7 @@ function Mount-Iso([string]$Path, $Hold = $null) {
     # Windows refuses to mount sparse files, which some download tools create.
     if ((Get-Item -LiteralPath $Path).Attributes -band [IO.FileAttributes]::SparseFile) {
         Close-IsoHoldForWindows $Hold
-        & fsutil.exe sparse setflag $Path 0 | Out-Null
+        & (Get-SystemTool 'fsutil.exe') sparse setflag $Path 0 | Out-Null
         Write-Log 'Cleared the sparse flag on the ISO.'
     }
     try {

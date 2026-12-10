@@ -103,7 +103,7 @@ function Suspend-BitLockerForSetup {
     if (Test-BitLockerOn) {
         # Changing boot entries can make BitLocker ask for the recovery key; pause it for a few restarts.
         Write-Log 'BitLocker is on; pausing it for the next 3 restarts.'
-        & manage-bde.exe -protectors -disable $env:SystemDrive -RebootCount 3 | Out-Null
+        & (Get-SystemTool 'manage-bde.exe') -protectors -disable $env:SystemDrive -RebootCount 3 | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Could not pause BitLocker. Turn off "Device encryption" in Settings and try again.' }
         return $true
     }
@@ -117,13 +117,13 @@ function Suspend-BitLockerForRestart($State) {
         [void](Suspend-BitLockerForSetup)
         $State | Add-Member -NotePropertyName BitLockerPaused -NotePropertyValue $true -Force
     } elseif ($State.BitLockerPaused) {
-        & manage-bde.exe -protectors -disable $env:SystemDrive -RebootCount 3 | Out-Null
+        & (Get-SystemTool 'manage-bde.exe') -protectors -disable $env:SystemDrive -RebootCount 3 | Out-Null
         if ($LASTEXITCODE -ne 0) { Write-Log 'Could not extend the BitLocker pause.' }
     }
 }
 
 function Resume-BitLockerAfterUndo {
-    & manage-bde.exe -protectors -enable $env:SystemDrive | Out-Null
+    & (Get-SystemTool 'manage-bde.exe') -protectors -enable $env:SystemDrive | Out-Null
     if ($LASTEXITCODE -eq 0) { Write-Log 'Turned BitLocker back on.' } else { Write-Log 'Could not turn BitLocker back on; Windows does so itself after a few restarts.' }
 }
 
