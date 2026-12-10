@@ -116,7 +116,8 @@ function Clear-RoomNotice {
 function Get-RoomPhase {
     $state = Read-RoomState
     if (-not $state) { return }
-    if ($state.Phase -eq 'restarting' -and (Get-LastBoot) -gt [datetime]$state.Saved) { return 'continue' }
+    $saved = [datetime]::MinValue
+    if ($state.Phase -eq 'restarting' -and [datetime]::TryParse([string]$state.Saved, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$saved) -and (Get-LastBoot) -gt $saved) { return 'continue' }
     'restore'
 }
 

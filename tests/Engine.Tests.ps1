@@ -2101,6 +2101,15 @@ Describe 'Secure Boot' {
         Get-EfiSignature (Join-Path $root 'EFI\BOOT\BOOTX64.EFI') | Should -BeLike "*$ca2011*"
         Get-EfiSignature (Join-Path $root 'casper\vmlinuz') | Should -BeNullOrEmpty
     }
+    It 'copes with a truncated 64-bit EFI header without throwing' {
+        $tiny = Join-Path $TestDrive 'tiny.efi'
+        $bytes = New-Object byte[] (0x80 + 24 + 148)
+        $bytes[0] = 0x4D; $bytes[1] = 0x5A
+        [BitConverter]::GetBytes([int]0x80).CopyTo($bytes, 0x3C)
+        [BitConverter]::GetBytes([uint16]0x20B).CopyTo($bytes, 0x80 + 24)
+        [IO.File]::WriteAllBytes($tiny, $bytes)
+        Get-EfiSignature $tiny | Should -Be ''
+    }
     It 'knows both third-party certificates, and not the Windows or option ROM ones' {
         Get-UefiAuthorities "$ca2011 Microsoft UEFI CA 2023 Microsoft Option ROM UEFI CA 2023 Windows UEFI CA 2023" |
             Should -Be @($ca2011, 'Microsoft UEFI CA 2023')
@@ -2313,6 +2322,12 @@ Describe 'Get-Warnings' {
         Mock Test-RestartPending { $true }
         Mock Test-BitLockerOn { $true }
         @(Get-Warnings).Count | Should -Be 2
+    }
+    It 'recommends offered lightweight systems on low-memory PCs, not Lubuntu' {
+        Mock Get-CimInstance { [pscustomobject]@{ TotalPhysicalMemory = [int64]2GB } } -ParameterFilter { $ClassName -eq 'Win32_ComputerSystem' }
+        $warning = (Get-Warnings) -join ' '
+        $warning | Should -BeLike '*Xubuntu*'
+        $warning | Should -Not -BeLike '*Lubuntu*'
     }
 }
 
@@ -3060,6 +3075,11 @@ Describe 'Someone''s own ISO, known by what''s on it' {
         Add-IsoFile 'LiveOS\squashfs.img'
         Add-IsoFile 'EFI\BOOT\grub.cfg' 'linux /images/pxeboot/vmlinuz root=live:LABEL=Fedora-WS-Live-44-1-1 rd.live.image quiet'
         Find-IsoDistroId $root | Should -Be 'fedora'
+    }
+    It 'knows Ultramarine from its grub menu and short CDLABEL' {
+        Add-IsoFile 'LiveOS\squashfs.img'
+        Add-IsoFile 'boot\grub\grub.cfg' 'linux /boot/vmlinuz root=live:CDLABEL=UM-Gn-Live-Anaconda rd.live.image'
+        Find-IsoDistroId $root | Should -Be 'ultramarine'
     }
     It 'knows Omarchy 4.5 by its root image, and CachyOS and Arch by their names' {
         Add-IsoFile 'arch\x86_64\airootfs.sfs'

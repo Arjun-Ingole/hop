@@ -170,7 +170,7 @@ function Get-FullDiskSteps($Distro, $Place) {
         'When asked how to install, choose to erase the disk, and pick **{DISK}**.'
         'Check it names only that disk, then confirm.') }
     [pscustomobject]@{
-        Steps = @($steps | ForEach-Object { $_ -replace '\{DISK\}', $disk })
+        Steps = @($steps | ForEach-Object { $_.Replace('{DISK}', $disk) })
         Notes = @(
             "If **$disk** isn't offered or the installer says it's in use, don't force it. Turn the PC off and on to get back to Windows, which is still there."
             'If the PC starts Windows again or shows a security error, turn off Secure Boot in the BIOS, then open hop and restart again.')

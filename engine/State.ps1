@@ -219,7 +219,7 @@ function Write-StateFile([string]$Path, [string]$Text) {
         } finally { $stream.Dispose() }
         if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temporary, $Path, [NullString]::Value) } else { [IO.File]::Move($temporary, $Path) }
     } catch {
-        [IO.File]::Delete($temporary)
+        try { [IO.File]::Delete($temporary) } catch { }
         throw
     }
 }
