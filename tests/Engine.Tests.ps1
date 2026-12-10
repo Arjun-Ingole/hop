@@ -3010,7 +3010,7 @@ Describe 'Registering the task that opens hop after a restart' {
             $TaskName -eq $ResumeTaskName -and $Trigger.UserId -eq $roomUserName -and $Principal.UserId -eq $roomUserName
         }
         Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
-            $TaskName -eq $RestoreTaskName -and $Principal.UserId -eq 'S-1-5-18' -and $Action.Arguments -eq $RestoreArgument
+            $TaskName -eq $RestoreTaskName -and $Principal.UserId -in @('S-1-5-18', 'SYSTEM', 'NT AUTHORITY\SYSTEM') -and $Action.Arguments -eq $RestoreArgument
         }
     }
     It 'reports both errors when Windows refuses both forms of the account' {
