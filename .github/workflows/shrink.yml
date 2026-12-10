@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ntfs-3g gdisk dosfstools >/dev/null
       - run: sudo bash tools/shrink/test.sh
 
@@ -31,9 +31,9 @@ jobs:
     container: registry.fedoraproject.org/fedora:44
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: bash tools/shrink/build.sh out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: hop-shrink
           path: out
@@ -47,8 +47,8 @@ jobs:
       matrix:
         secure: [true, false]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: hop-shrink
           path: image
@@ -60,7 +60,7 @@ jobs:
           sudo chmod 666 /dev/kvm
           sudo mkdir -p /mnt/shrink/out && sudo chown -R "$(id -u):$(id -g)" /mnt/shrink
       - run: sudo python3 tools/shrink/boot.py image/hop-shrink ${{ matrix.secure && ' ' || '--no-secure-boot' }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: boot-secure-${{ matrix.secure }}
@@ -74,7 +74,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: hop-shrink
           path: out
