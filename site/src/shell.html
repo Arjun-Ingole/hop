@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<meta name="theme-color" content="#ffffff">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://arjun-ingole.github.io/hop/film.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="{{root}}brand/hop-icon.svg" type="image/svg+xml">
+<link rel="preload" href="{{root}}fonts/InstrumentSans-500.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{root}}site.css">
+</head>
+<body class="{{bodyClass}}">
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="wrap nav-row">
+    <a class="logo" href="{{root}}" aria-label="hop, home"><img src="{{root}}brand/hop-mark.svg" alt="" width="30" height="30"><span>hop</span></a>
+    <nav class="nav-links" aria-label="Main">
+      <a href="{{root}}#story">How it works</a>
+      <a href="{{root}}#systems">Systems</a>
+      <a href="{{root}}#ready">What to click</a>
+      <a href="{{root}}guides/">Docs</a>
+      <a href="{{root}}guides/faq/">FAQ</a>
+    </nav>
+    <div class="nav-end">
+      <button class="kbd-search" type="button" data-open-search aria-label="Search the docs"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg><span>Search</span><kbd>/</kbd></button>
+      <a class="stars" href="{{repo}}" aria-label="hop on GitHub"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 2.500l2.900 6.300 6.900.8-5.100 4.700 1.400 6.800L12 17.700l-6.100 3.400 1.400-6.800L2.200 9.600l6.900-.8z"/></svg><span data-stars>{{stars}}</span></a>
+      <a class="btn small" href="{{download}}">Download</a>
+      <button class="menu-btn" type="button" aria-expanded="false" aria-controls="menu" aria-label="Menu"><i></i><i></i></button>
+    </div>
+  </div>
+  <nav class="menu" id="menu" aria-label="Menu" hidden>
+    <div class="wrap">
+      <a href="{{root}}guides/">Docs</a>
+      <a href="{{root}}guides/first-install/">Your first install</a>
+      <a href="{{root}}guides/fix-a-problem/">Fix a problem</a>
+      <a href="{{root}}#ready">What to click</a>
+      <a href="{{root}}#systems">Systems</a>
+      <a href="{{root}}guides/faq/">Questions</a>
+      <a href="{{repo}}">GitHub</a>
+    </div>
+  </nav>
+</header>
+<main id="main">
+{{body}}
+</main>
+<footer class="foot">
+  <div class="wrap foot-row">
+    <img src="{{root}}brand/hop-mark.svg" alt="" width="28" height="28">
+    <nav aria-label="Footer"><a href="{{root}}guides/">Docs</a><a href="{{root}}guides/changelog/">Changelog</a><a href="{{repo}}">GitHub</a><a href="{{repo}}/issues">Issues</a><a href="{{repo}}/blob/main/LICENSE">MIT license</a></nav>
+  </div>
+  <p class="wrap foot-note">Linux logos belong to their projects. hop isn't affiliated with them or with Microsoft.</p>
+</footer>
+<div class="palette" id="palette" hidden><div class="palette-box search big" data-search><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg><input type="search" placeholder="Search the docs" aria-label="Search the docs"><ul hidden></ul></div></div>
+<script>window.HOP_ROOT=window.HOP_ROOT||'{{root}}';</script>
+<script src="{{root}}search.js" defer></script>
+<script src="{{root}}frog.js" defer></script>
+<script src="{{root}}site.js" defer></script>
+{{scripts}}
+</body>
+</html>
