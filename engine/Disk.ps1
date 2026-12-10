@@ -5,11 +5,12 @@ function Get-WindowsPartition {
 }
 
 # Unallocated space directly after a partition, C: unless told otherwise, for example where another Linux used to be.
-function Get-TailFree($Partition) {
+function Get-TailFree($Partition, $Partitions = $null, $Disk = $null) {
     $c = if ($Partition) { $Partition } else { Get-WindowsPartition }
     $end = $c.Offset + $c.Size
-    $next = Get-Partition -DiskNumber $c.DiskNumber | Where-Object Offset -gt $c.Offset | Sort-Object Offset | Select-Object -First 1
-    $limit = if ($next) { $next.Offset } else { (Get-Disk -Number $c.DiskNumber).Size - 2MB }   # GPT keeps a backup at the end
+    $onDisk = if ($null -ne $Partitions) { $Partitions } else { Get-Partition -DiskNumber $c.DiskNumber }
+    $next = $onDisk | Where-Object Offset -gt $c.Offset | Sort-Object Offset | Select-Object -First 1
+    $limit = if ($next) { $next.Offset } else { $(if ($Disk) { $Disk.Size } else { (Get-Disk -Number $c.DiskNumber).Size }) - 2MB }   # GPT keeps a backup at the end
     [math]::Max([int64]0, [int64]($limit - $end))
 }
 
