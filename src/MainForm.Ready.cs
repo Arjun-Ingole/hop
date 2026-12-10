@@ -224,7 +224,12 @@ namespace Hop
         /// <summary>Through Explorer, so the browser doesn't run as administrator like hop.</summary>
         static bool OpenNewIssue()
         {
-            try { System.Diagnostics.Process.Start("explorer.exe", NewIssueUrl); return true; }
+            try
+            {
+                string explorer = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                System.Diagnostics.Process.Start(explorer, NewIssueUrl);
+                return true;
+            }
             catch (Exception) { return false; }
         }
     }

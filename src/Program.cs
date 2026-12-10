@@ -14,6 +14,7 @@ namespace Hop
         [STAThread]
         static void Main(string[] args)
         {
+            Native.HardenDllSearch();
             bool restoring = args.Length == 1 && args[0] == RestoreArgument;
             AppDomain.CurrentDomain.ProcessExit += (s, e) => RestartCopy.RemoveOwnAfterExit();
 

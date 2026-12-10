@@ -178,7 +178,7 @@ function Test-LinuxSignature($Partition) {
 
 function Invoke-Diskpart([string[]]$Commands) {
     $ErrorActionPreference = 'Continue'
-    $Commands | & diskpart.exe 2>&1 | Out-String
+    $Commands | & (Get-SystemTool 'diskpart.exe') 2>&1 | Out-String
 }
 
 # Only on the disk it was found on: a cloned disk can have the same GUIDs.

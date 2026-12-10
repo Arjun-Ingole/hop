@@ -1,6 +1,10 @@
 using System;
 using System.Runtime.InteropServices;
 
+// Every native DLL hop calls lives in System32. Without this, Windows looks in the folder
+// hop.exe was started from first, such as Downloads, where another file could sit waiting.
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+
 namespace Hop
 {
     static class Native
@@ -11,6 +15,15 @@ namespace Hop
 
         public const int CS_DROPSHADOW = 0x20000;
         public const int WS_MINIMIZEBOX = 0x20000, WS_SYSMENU = 0x80000;
+
+        /// <summary>Takes the current working directory out of the DLL search order.</summary>
+        public static void HardenDllSearch()
+        {
+            try { SetDllDirectory(""); } catch { }
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool SetDllDirectory(string path);
 
         /// <summary>Stops the PC sleeping on its own while hop works. Holds for the UI thread that asks. The screen can still turn off.</summary>
         public static void KeepAwake(bool on)

@@ -276,7 +276,7 @@ function New-LinuxSpace($Plan, [string]$Strategy, $State) {
 # Runs robocopy, showing how far it's got from how much room is left on the drive it's filling.
 function Invoke-CopyWatched([string[]]$Arguments, [string]$Target, [int64]$Total, [string]$What) {
     $startFree = (Get-Volume -DriveLetter $Target).SizeRemaining
-    $proc = Start-Process -FilePath robocopy.exe -PassThru -WindowStyle Hidden -ArgumentList $Arguments
+    $proc = Start-Process -FilePath (Get-SystemTool 'robocopy.exe') -PassThru -WindowStyle Hidden -ArgumentList $Arguments
     $null = $proc.Handle
     $pollFailed = $false
     try {

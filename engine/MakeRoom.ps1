@@ -131,7 +131,7 @@ function Test-HibernationOn {
 
 function Set-Hibernation([bool]$On) {
     $ErrorActionPreference = 'Continue'   # under 'Stop', its stderr would replace the check below
-    & powercfg.exe /h $(if ($On) { 'on' } else { 'off' }) 2>&1 | Out-Null
+    & (Get-SystemTool 'powercfg.exe') /h $(if ($On) { 'on' } else { 'off' }) 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { Write-Log "Could not turn hibernation $(if ($On) { 'on' } else { 'off' })." }
 }
 
@@ -142,13 +142,15 @@ function Get-RoomDrive([string]$Letter) { if ($Letter) { "$($Letter.TrimEnd(':')
 function Test-JournalMayBlock([string]$BlockerKind) { -not $BlockerKind -or $BlockerKind -in @('journal', 'unknown') }
 
 function Clear-ChangeJournal([string]$Drive) {
-    & fsutil.exe usn deletejournal /d (Get-RoomDrive $Drive) 2>&1 | Out-Null
+    $ErrorActionPreference = 'Continue'
+    & (Get-SystemTool 'fsutil.exe') usn deletejournal /d (Get-RoomDrive $Drive) 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { Write-Log 'Could not clear the change journal.' }
 }
 
 function New-ChangeJournal([string]$Drive) {
     # Windows' own defaults.
-    & fsutil.exe usn createjournal m=0x2000000 a=0x800000 (Get-RoomDrive $Drive) 2>&1 | Out-Null
+    $ErrorActionPreference = 'Continue'
+    & (Get-SystemTool 'fsutil.exe') usn createjournal m=0x2000000 a=0x800000 (Get-RoomDrive $Drive) 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { Write-Log 'Could not make a new change journal; Windows makes one itself when it needs it.' }
 }
 
@@ -557,7 +559,7 @@ function Get-RoomAside {
 
 # It can run for a very long time. Whatever it moved before the limit still counts. Says the code it finished with.
 function Start-DefragRun([string]$Room, [int]$Seconds = $DefragLimitSeconds) {
-    $process = Start-Process defrag.exe -ArgumentList "$Room /X" -WindowStyle Hidden -PassThru
+    $process = Start-Process (Get-SystemTool 'defrag.exe') -ArgumentList "$Room /X" -WindowStyle Hidden -PassThru
     $null = $process.Handle   # keeps ExitCode readable after the process exits
     try {
         if ($process.WaitForExit($Seconds * 1000)) { return $process.ExitCode }
