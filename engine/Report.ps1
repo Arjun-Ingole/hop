@@ -19,10 +19,10 @@ function Remove-PersonalNames([string]$Text) {
     }
     # A work OneDrive is named after the organisation, and Microsoft accounts can shorten the Users folder name.
     $Text = $Text -ireplace 'OneDrive - [^\\/\r\n]+', 'OneDrive - <hidden>'
-    $Text = $Text -ireplace '(?<=\\Users\\)(?!(?:Public|Default|Default User|All Users)(?:\\|$))[^\\/\r\n]+', '<hidden>'
+    $Text = $Text -ireplace '(?m)(?<=\\Users\\)(?!(?:Public|Default|Default User|All Users)(?:[\\/"'')\s]|$))[^\\/\r\n"'')]+', '<hidden>'
     # Credentials or expiring tokens in logged download and proxy addresses.
     $Text = $Text -ireplace '(https?://)[^/\s@]+@', '$1<hidden>@'
-    $Text -ireplace '(https?://[^\s?]+)\?[^\s]+', '$1?<hidden>'
+    $Text -ireplace '(https?://[^\s?"'')]+)\?[^\s"'')]+', '$1?<hidden>'
 }
 
 function Get-Report {

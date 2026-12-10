@@ -133,7 +133,8 @@ namespace Hop
                 target = startup.Drives.FirstOrDefault(d => d.Blocker == null) ?? target;
             // Restart, Undo and Clean up don't need it, and it can take minutes. ShowChoose asks when it's needed.
             // A drive still being measured when hop opens is measured behind the screen, which can be used meanwhile.
-            if (startup.Status == "none")
+            // Waiting for the shrink tool's restart doesn't need it either, and its buttons mustn't queue behind it.
+            if (startup.Status == "none" && startup.ShrinkPhase != "waiting")
             {
                 if (target.Estimated && target.Blocker == null) StartBackgroundMeasure();
                 else await MeasureTargetAsync();
@@ -694,6 +695,7 @@ namespace Hop
             BeginWork(new[] { new[] { Run.Gray("Making"), Run.Black("room") } }, "Restarting…");
             try
             {
+                await StopBackgroundMeasureAsync();
                 await engine.RestartIntoShrinkAsync();
                 await Task.Delay(RoomRestartWaitSeconds * 1000);
                 EndWork();
@@ -707,7 +709,7 @@ namespace Hop
         }
 
         Task StopShrinkAsync() => WorkThenChooseAsync(new[] { new[] { Run.Gray("Calling off"), Run.Black("the shrink") } },
-            () => engine.StopOfflineShrinkAsync(), ex => ShowShrinkWaiting(Describe(ex)));
+            async () => { await StopBackgroundMeasureAsync(); await engine.StopOfflineShrinkAsync(); }, ex => ShowShrinkWaiting(Describe(ex)));
 
         /// <summary>Changes something on the PC, reads it again and goes back to choosing.</summary>
         async Task WorkThenChooseAsync(Run[][] lines, Func<Task> work, Action<Exception> failed)
