@@ -1,0 +1,260 @@
+<section class="hero" id="hero">
+  <div class="wrap">
+    <a class="pill" href="#new"><span>New</span><em>hop {{version}}: {{newHeadline}}</em><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+    <h1 class="sentence">
+      <span class="dim">Install</span>
+      <span class="picker-wrap">
+        <button class="picker" id="picker" data-catch data-perch=".8" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Choose a Linux system">
+          <img id="picker-logo" src="{{root}}logos/elementary.svg" alt=""><span id="picker-name">elementary OS</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>
+        </button>
+        <div class="picker-menu" id="picker-menu" role="listbox" aria-label="Linux systems" hidden></div>
+      </span><br>
+      <span class="dim">next to Windows, with</span> <span id="hero-gb">120 GB</span>
+    </h1>
+    <p class="lede">A free Windows app that installs Linux without a USB stick.</p>
+
+    <div class="bar hero-bar" id="hero-bar">
+      <div class="seg used" id="hero-used" data-catch data-perch=".3" data-perch-still><b>Windows</b><small id="hero-win-free">168 GB free</small></div>
+      <div class="seg free" id="hero-free" data-catch data-perch=".5" data-perch-still></div>
+      <div class="handle" id="hero-handle" role="slider" tabindex="0" aria-label="Space for Linux" aria-valuemin="25" aria-valuemax="276" aria-valuenow="120"><i></i></div>
+      <div class="seg inst" id="hero-installer"></div>
+      <div class="seg linux" id="hero-linux" data-perch=".5" data-perch-size="68" data-perch-still><b id="hero-linux-name">elementary OS</b><small id="hero-linux-gb">120 GB</small></div>
+    </div>
+    <p class="hint">Drag the handle. Pick another system above.</p>
+
+    <div class="hero-cta">
+      <div class="cta-row">
+        <a class="btn big" href="{{download}}" data-catch data-perch=".5" data-perch-still>Download for Windows</a>
+        <a class="btn ghost big" href="{{repo}}">GitHub</a>
+      </div>
+      <p class="dim">Under 1 MB. Open source. <span data-stars>{{stars}}</span> stars.</p>
+    </div>
+  </div>
+</section>
+
+<section class="film-section" id="film-section">
+  <div class="wrap rise">
+    <div class="film-frame" data-perch=".1" data-perch-still>
+      <video id="film" poster="{{root}}film.jpg" preload="none" playsinline src="{{root}}film.mp4"></video>
+      <button class="film-play" id="film-play" type="button" aria-label="Play the film, with sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Play</span></button>
+    </div>
+  </div>
+</section>
+
+<section class="story" id="story" aria-label="How it works">
+  <div class="story-pin">
+    <div class="wrap story-inner">
+      <div class="story-dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="story-grid">
+        <ol class="story-steps">
+          <li class="story-step"><h2>Get the ISO</h2><p>From the project's own server, then verified. You can also use your own.</p></li>
+          <li class="story-step"><h2>Make room</h2><p>Free space first. A drive only shrinks if it has to.</p></li>
+          <li class="story-step"><h2>Copy the installer</h2><p>The same files a USB stick would hold, on a small partition.</p></li>
+          <li class="story-step"><h2>Add a startup entry</h2><p>For the next restart only.</p></li>
+          <li class="story-step"><h2>Restart</h2><p>The Linux installer opens. hop tells you what to click.</p></li>
+        </ol>
+        <div class="story-stage">
+          <div class="story-visual" data-step="0">
+            <div class="iso" id="iso-card" data-perch=".8" data-perch-still data-perch-off>
+              <img src="{{root}}logos/elementary.svg" alt="" width="44" height="44">
+              <div><b>elementary OS</b><small id="iso-state">0 of 4.1 GB</small></div>
+              <div class="iso-track"><i id="iso-fill"></i></div>
+            </div>
+          </div>
+          <div class="story-visual" data-step="3">
+            <div class="boot">
+              <div class="boot-row next" id="boot-next" data-perch=".92" data-perch-still data-perch-off><span>elementary OS installer (hop)</span></div>
+              <div class="boot-row"><span>Windows Boot Manager</span></div>
+            </div>
+          </div>
+          <div class="bar story-bar" data-perch=".5" data-perch-still>
+            <div class="seg efi" title="EFI"></div>
+            <div class="seg used" id="s-win"><b>Windows</b><small id="s-win-size">465 GB</small></div>
+            <div class="seg gap" id="s-gap" data-perch=".5" data-perch-still data-perch-off></div>
+            <div class="seg inst copy" id="s-inst" data-perch=".5" data-perch-still data-perch-size="44" data-perch-off><span id="copy-fill"></span></div>
+            <div class="seg linux" id="s-lin" data-perch=".5" data-perch-still data-perch-off style="background:#3689E6;color:#fff"><b>elementary OS</b><small>112 GB</small></div>
+            <div class="seg recovery" title="Recovery"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="room" id="room" data-frog="#fff">
+  <div class="wrap">
+    <h2 class="display rise">92 GB free, and Windows won't let go of it</h2>
+    <p class="sub rise">Windows can't shrink a drive past a file it can't move. <b>Make room</b> moves those files. If Windows still won't budge, hop restarts into its own little shrink tool and does it from outside Windows.</p>
+    <div class="room-stage" id="room-stage">
+      <ol class="room-acts" aria-hidden="true"><li id="act-1">1. Make room</li><li id="act-2">2. hop's shrink tool</li></ol>
+      <div class="room-bar">
+        <div class="room-used"><span>Used</span></div>
+        <div class="room-stuck" id="room-stuck"><span id="room-stuck-label">Stuck behind a file Windows can't move</span></div>
+        <span class="room-free">Free for Linux</span>
+        <div class="room-mark" id="room-mark" data-perch=".5" data-perch-size="64" data-perch-still></div>
+      </div>
+      <div class="room-foot">
+        <p class="room-readout" aria-live="polite"><b id="room-usable">15 GB</b> <span id="room-status">usable</span></p>
+        <button class="btn light big" id="room-go" type="button">Make room</button>
+      </div>
+      <p class="room-small">The shrink tool uses <code>ntfsresize</code>, like GParted, and starts with Secure Boot on. It checks everything before it writes anything. <a href="{{root}}guides/shrink-tool/">How it works</a></p>
+    </div>
+  </div>
+</section>
+
+<section class="ready" id="ready">
+  <div class="wrap ready-grid">
+    <div>
+      <h2 class="display rise">It tells you what to click</h2>
+      <p class="sub rise">Every Linux installer asks different questions. hop's last screen gives you the right answers for the system you picked, with your sizes filled in.</p>
+      <ul class="ticks rise">
+        <li><b>Copy steps</b> puts them on your clipboard.</li>
+        <li>They're saved as <code>HOP-STEPS.txt</code> too, so you can open them from Linux after the restart.</li>
+      </ul>
+    </div>
+    <div class="app rise" data-perch=".86" data-perch-still>
+      <div class="app-top"><i></i><i></i><i></i><span>hop</span></div>
+      <div class="app-body">
+        <div class="app-head"><img id="ready-logo" src="{{root}}logos/elementary.svg" alt="" width="40" height="40"><div><b>Ready to install <span id="ready-name">elementary OS</span></b><small id="ready-sub">120 GB set aside on C:</small></div></div>
+        <p class="app-label">In the installer</p>
+        <ol class="app-steps" id="ready-steps"></ol>
+        <div class="app-foot">
+          <button class="app-copy" id="ready-copy" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><span>Copy steps</span></button>
+          <span class="btn small" aria-hidden="true">Restart now</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="own" id="own-iso">
+  <div class="wrap own-grid">
+    <div>
+      <h2 class="display rise">Already have an ISO? Bring it.</h2>
+      <p class="sub rise">Called <code>download (3).iso</code>? Fine. hop looks inside the file to see which system it is, so it can give you the right steps. Try it here with yours.</p>
+      <div class="chips rise" role="group" aria-label="Try an example">
+        <button type="button" class="chip" data-label="Linux Mint 22.1 Cinnamon 64-bit" data-file="download (3).iso">download (3).iso</button>
+        <button type="button" class="chip" data-label="Fedora-WS-Live-41-1-4" data-file="linux-final-FINAL.iso">linux-final-FINAL.iso</button>
+        <button type="button" class="chip" data-label="ARCH_202412" data-file="definitely-not-arch.iso">definitely-not-arch.iso</button>
+      </div>
+    </div>
+    <label class="drop rise" id="drop" data-catch data-perch=".5" data-perch-still>
+      <input type="file" id="drop-input" accept=".iso">
+      <span class="drop-icon" aria-hidden="true"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20"/><circle cx="24" cy="24" r="5"/></svg></span>
+      <b id="drop-title">Drop an ISO here</b>
+      <small id="drop-text">or click to pick one. It never leaves your computer: this page only reads the disc's name.</small>
+    </label>
+  </div>
+</section>
+
+<section class="systems" id="systems">
+  <div class="wrap">
+    <h2 class="display rise" data-perch=".95" data-perch-still>{{count}} systems, from official sources</h2>
+    <div class="filters rise" role="group" aria-label="Filter systems">
+      <button class="filter" data-f="all" aria-pressed="true" type="button">All</button>
+      <button class="filter" data-f="sb" aria-pressed="false" type="button">Secure Boot on</button>
+      <button class="filter" data-f="second" aria-pressed="false" type="button">Second disk</button>
+      <button class="filter" data-f="replace" aria-pressed="false" type="button">Can replace Windows</button>
+    </div>
+    <div class="sys-grid">{{systemCards}}</div>
+    <p class="note rise">Click one to try it at the top. <a href="{{root}}guides/choose-a-system/">Help me choose</a></p>
+  </div>
+</section>
+
+<section class="places" id="places">
+  <div class="wrap">
+    <h2 class="display rise">It doesn't have to go on C:</h2>
+    <ul class="place-list">
+      <li class="rise">
+        <h3>Shrink C:</h3>
+        <div class="mini" data-perch=".78" data-hop data-perch-still><i class="w" style="flex:64">C:</i><i class="i" style="flex:3"></i><i class="l" style="flex:33">Linux</i></div>
+      </li>
+      <li class="rise">
+        <h3>Shrink D: or another drive</h3>
+        <div class="mini" data-perch=".78" data-hop data-perch-still><i class="w" style="flex:30">C:</i><i class="d" style="flex:34">D:</i><i class="i" style="flex:3"></i><i class="l" style="flex:33">Linux</i></div>
+      </li>
+      <li class="rise">
+        <h3>Use free space</h3>
+        <div class="mini" data-perch=".78" data-hop data-perch-still><i class="w" style="flex:58">C:</i><i class="i" style="flex:3"></i><i class="l" style="flex:39">Linux</i></div>
+      </li>
+      <li class="rise">
+        <h3>Use a second disk</h3>
+        <div class="mini" data-perch=".7" data-hop data-perch-still><i class="i" style="flex:3"></i><i class="l" style="flex:60">Linux</i><i class="f" style="flex:37"></i></div>
+      </li>
+    </ul>
+    <p class="note rise"><a href="{{root}}guides/which-drive/">Which drive should I pick?</a></p>
+  </div>
+</section>
+
+<section class="erase" id="replace" data-frog="#fff">
+  <div class="wrap erase-grid">
+    <div class="rise">
+      <h2 class="display">Or replace Windows</h2>
+      <p class="sub">Available for {{replaceCount}} systems, and never chosen for you. <a href="{{root}}guides/replace-windows/">How it works</a></p>
+    </div>
+    <div class="erase-card rise">
+      <div class="mini big" id="erase-bar" data-perch=".5" data-perch-still data-perch-size="52"><i class="w" style="flex:1"><span>Windows</span></i><i class="wipe"><span>Linux</span></i></div>
+      <label for="erase-input">Type ERASE to continue</label>
+      <div class="erase-row">
+        <input id="erase-input" autocomplete="off" spellcheck="false" placeholder="ERASE">
+        <button class="btn danger" id="erase-go" type="button" disabled>Erase</button>
+      </div>
+      <p class="dim small">A demo. Nothing here can touch your PC.</p>
+    </div>
+  </div>
+</section>
+
+<section class="new" id="new">
+  <div class="wrap">
+    <h2 class="display rise">New in {{version}}</h2>
+    <p class="sub rise">{{newDate}}. Small app, lots of fixes. <a href="{{root}}guides/changelog/">Every change</a></p>
+    <ul class="new-grid">{{whatsNew}}</ul>
+  </div>
+</section>
+
+<section class="careful">
+  <div class="wrap">
+    <ul class="promise">
+      <li class="rise" data-perch=".9" data-perch-still>Nothing changes until you click Install.</li>
+      <li class="rise">Undo gives the space back.</li>
+      <li class="rise">Every line is <a href="{{repo}}">on GitHub</a>.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="stuck" id="help">
+  <div class="wrap">
+    <h2 class="display rise">Stuck? It's in the docs.</h2>
+    <div class="search big rise" data-search data-perch=".88" data-perch-still>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.500 16.500 21 21"/></svg>
+      <input type="search" placeholder="Search the docs" aria-label="Search the docs">
+      <ul hidden></ul>
+    </div>
+    <ul class="quick rise" data-perch=".92" data-perch-still>
+      <li><a href="{{root}}guides/back-to-windows/">It went back to Windows</a></li>
+      <li><a href="{{root}}guides/make-room/">It won't use my free space</a></li>
+      <li><a href="{{root}}guides/secure-boot/">A security error at startup</a></li>
+      <li><a href="{{root}}guides/what-to-click/">What to click in the installer</a></li>
+      <li><a href="{{root}}guides/fix-a-problem/">Something else went wrong</a></li>
+      <li><a href="{{root}}guides/">All docs</a></li>
+    </ul>
+  </div>
+</section>
+
+<section class="faq" id="faq">
+  <div class="wrap faq-grid">
+    <h2 class="display rise">Questions</h2>
+    <div class="faq-list rise" data-perch=".94" data-perch-still>{{faqItems}}<p class="note"><a href="{{root}}guides/faq/">All questions</a></p></div>
+  </div>
+</section>
+
+<section class="last" data-frog="#fff">
+  <div class="wrap last-inner">
+    <div class="cta-row">
+      <a class="btn light big" href="{{download}}" data-perch=".5" data-perch-still data-perch-size="64">Download hop {{version}}</a>
+      <a class="btn outline big" href="{{root}}guides/first-install/">Read the 5-minute guide</a>
+    </div>
+    <p class="small-print">Windows 10 (1803 or newer) or 11, on a UEFI PC.</p>
+    <button class="big-word" id="big-word" type="button" aria-label="Make the frog jump" data-perch=".5" data-perch-size="120" data-perch-drop=".335" data-perch-still>hop</button>
+  </div>
+</section>
