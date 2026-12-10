@@ -292,8 +292,18 @@ namespace Hop
 
         void StopDownload()
         {
+            if (engine?.Sync["ChildProcess"] is Process proc)
+            {
+                try { if (!proc.HasExited) proc.Kill(); } catch { }
+                return;
+            }
             if (!(engine?.Sync["ChildPid"] is int pid)) return;
-            try { Process.GetProcessById(pid).Kill(); } catch { }
+            try
+            {
+                using (var byId = Process.GetProcessById(pid))
+                    if (string.Equals(byId.ProcessName, "curl", StringComparison.OrdinalIgnoreCase)) byId.Kill();
+            }
+            catch { }
         }
 
         async Task ShowFailureAsync(string message)

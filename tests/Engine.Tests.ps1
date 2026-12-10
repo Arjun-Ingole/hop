@@ -1,4 +1,4 @@
-# Unit tests for the engine, run by CI on Windows PowerShell 5.1 (Pester 5).
+﻿# Unit tests for the engine, run by CI on Windows PowerShell 5.1 (Pester 5).
 # Everything that touches the disk, the firmware or the network is mocked: these must be
 # safe to run on any PC. Build first, because they load hop.exe for its C# types.
 #
@@ -225,6 +225,11 @@ Describe 'Download helpers' {
     It 'compares versions numerically' {
         (ConvertTo-Version '26') | Should -BeLessThan (ConvertTo-Version '26.04')
         (ConvertTo-Version '9.1') | Should -BeLessThan (ConvertTo-Version '22')
+    }
+    It 'refuses non-HTTPS or malformed download addresses' -ForEach @(
+        @{ url = 'http://example.com/a.iso' }, @{ url = 'file:///C:/a.iso' }, @{ url = 'https://example.com/a.iso" --next' }, @{ url = 'https://example.com/a b.iso' }
+    ) {
+        { New-Download $url '' 0 } | Should -Throw '*unexpected address*'
     }
 }
 

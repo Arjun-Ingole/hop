@@ -13,7 +13,10 @@ function Get-WebText([string]$Url) {
             return $content
         } catch {
             # A Windows whose own choice of TLS a server turns down can still speak plain TLS 1.2.
-            if ([Net.ServicePointManager]::SecurityProtocol -eq [Net.SecurityProtocolType]::SystemDefault -and "$($_.Exception.Message)" -match 'SSL/TLS|secure channel') {
+            $tlsFailed = "$($_.Exception.Message)" -match 'SSL/TLS|secure channel' -or
+                ($_.Exception -is [Net.WebException] -and $_.Exception.Status -eq [Net.WebExceptionStatus]::SecureChannelFailure) -or
+                ($_.Exception.InnerException -is [Security.Authentication.AuthenticationException])
+            if ([Net.ServicePointManager]::SecurityProtocol -eq [Net.SecurityProtocolType]::SystemDefault -and $tlsFailed) {
                 Write-Log 'The secure connection failed, so hop uses TLS 1.2 from now on.'
                 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
             }
@@ -38,7 +41,15 @@ function ConvertTo-Version([string]$Text) {
     [version]$Text
 }
 
+function Assert-HttpsUrl([string]$Url) {
+    $uri = $null
+    if (-not $Url -or $Url -match '[\s"''\x00-\x1f]' -or -not [uri]::TryCreate($Url, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -ne 'https') {
+        throw 'Refusing to download from an unexpected address.'
+    }
+}
+
 function New-Download([string]$Url, [string]$Sha256, [int64]$Size) {
+    Assert-HttpsUrl $Url
     [pscustomobject]@{ Url = $Url; Sha256 = $Sha256; Size = $Size; FileName = ([uri]$Url).Segments[-1] }
 }
 
@@ -47,7 +58,7 @@ function Resolve-Download($Distro) {
         'ubuntu' {
             # SHA256SUMS lists every point release; take the newest desktop ISO.
             $sums = Get-WebText ($Distro.Base + 'SHA256SUMS')
-            $pattern = '(?m)^([0-9a-f]{64}) \*?(' + [regex]::Escape($Distro.Prefix) + '-([\d.]+)-desktop-amd64\.iso)\s*$'
+            $pattern = '(?m)^([0-9a-fA-F]{64}) \*?(' + [regex]::Escape($Distro.Prefix) + '-([\d.]+)-desktop-amd64\.iso)\s*$'
             $best = $null
             foreach ($m in [regex]::Matches($sums, $pattern)) {
                 $v = ConvertTo-Version $m.Groups[3].Value
@@ -63,7 +74,7 @@ function Resolve-Download($Distro) {
                 Sort-Object { ConvertTo-Version $_ } -Descending
             foreach ($v in $versions) {
                 try { $sums = Get-WebText "$base$v/sha256sum.txt" } catch { continue }
-                $m = [regex]::Match($sums, "(?m)^([0-9a-f]{64}) \*?(linuxmint-[\d.]+-$($Distro.Edition)-64bit\.iso)")
+                $m = [regex]::Match($sums, "(?m)^([0-9a-fA-F]{64}) \*?(linuxmint-[\d.]+-$($Distro.Edition)-64bit\.iso)")
                 if ($m.Success) { return New-Download "$base$v/$($m.Groups[2].Value)" $m.Groups[1].Value 0 }
             }
             throw 'Could not find the Linux Mint ISO on the mirror.'
@@ -88,7 +99,7 @@ function Resolve-Download($Distro) {
                 try { $sums = Get-WebText "$base$major/SHA256SUMS.txt" } catch { continue }
                 # Rereleases of a version are named -r1, -r2 and so on.
                 $best = $null
-                foreach ($m in [regex]::Matches($sums, '(?m)^([0-9a-f]{64})\s+\*?(Zorin-OS-([\d.]+)-Core-64-bit(?:-r(\d+))?\.iso)\s*$')) {
+                foreach ($m in [regex]::Matches($sums, '(?m)^([0-9a-fA-F]{64})\s+\*?(Zorin-OS-([\d.]+)-Core-64-bit(?:-r(\d+))?\.iso)\s*$')) {
                     $v = ConvertTo-Version $m.Groups[3].Value
                     $r = if ($m.Groups[4].Success) { [int]$m.Groups[4].Value } else { 0 }
                     if (-not $best -or $v -gt $best.Version -or ($v -eq $best.Version -and $r -gt $best.Revision)) {
@@ -101,7 +112,7 @@ function Resolve-Download($Distro) {
         }
         'debian' {
             $base = 'https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/'
-            $m = [regex]::Match((Get-WebText ($base + 'SHA256SUMS')), '(?m)^([0-9a-f]{64}) \*?\s*(debian-live-[\d.]+-amd64-gnome\.iso)\s*$')
+            $m = [regex]::Match((Get-WebText ($base + 'SHA256SUMS')), '(?m)^([0-9a-fA-F]{64}) \*?\s*(debian-live-[\d.]+-amd64-gnome\.iso)\s*$')
             if (-not $m.Success) { throw 'Could not find the Debian live ISO on cdimage.debian.org.' }
             return New-Download ($base + $m.Groups[2].Value) $m.Groups[1].Value 0
         }
@@ -121,7 +132,7 @@ function Resolve-Download($Distro) {
             foreach ($v in $versions) {
                 $file = "ultramarine-$($Distro.Edition)-$v-live-anaconda-x86_64.iso"
                 try { $sums = Get-WebText "$base$v/$file.sha256sum" } catch { continue }
-                $m = [regex]::Match($sums, '^[0-9a-f]{64}')
+                $m = [regex]::Match($sums, '^[0-9a-fA-F]{64}')
                 if ($m.Success) { return New-Download "$base$v/$file" $m.Value 0 }
             }
             throw 'Could not find the Ultramarine ISO on images.fyralabs.com.'
@@ -133,7 +144,7 @@ function Resolve-Download($Distro) {
             foreach ($build in $builds) {
                 $url = "https://cdn77.cachyos.org/ISO/desktop/$build/cachyos-desktop-linux-$build.iso"
                 try { $sums = Get-WebText "$url.sha256" } catch { continue }
-                $m = [regex]::Match($sums, '^[0-9a-f]{64}')
+                $m = [regex]::Match($sums, '^[0-9a-fA-F]{64}')
                 if ($m.Success) { return New-Download $url $m.Value 0 }
             }
             throw "Could not find the CachyOS ISO on CachyOS's download servers."
@@ -151,13 +162,13 @@ function Resolve-Download($Distro) {
                 $download | Add-Member Untried $version
                 return $download
             }
-            $sum = [regex]::Match((Get-WebText "$($m.Value).sha256"), '^[0-9a-f]{64}')
+            $sum = [regex]::Match((Get-WebText "$($m.Value).sha256"), '^[0-9a-fA-F]{64}')
             if (-not $sum.Success) { throw 'Could not find the checksum for the Omarchy ISO.' }
             return New-Download $m.Value $sum.Value 0
         }
         'arch' {
             $base = 'https://geo.mirror.pkgbuild.com/iso/latest/'
-            $m = [regex]::Match((Get-WebText ($base + 'sha256sums.txt')), '(?m)^([0-9a-f]{64}) \*?\s*(archlinux-\d{4}\.\d{2}\.\d{2}-x86_64\.iso)\s*$')
+            $m = [regex]::Match((Get-WebText ($base + 'sha256sums.txt')), '(?m)^([0-9a-fA-F]{64}) \*?\s*(archlinux-\d{4}\.\d{2}\.\d{2}-x86_64\.iso)\s*$')
             if (-not $m.Success) { throw 'Could not find the Arch Linux ISO on the mirror.' }
             return New-Download ($base + $m.Groups[2].Value) $m.Groups[1].Value 0
         }
@@ -223,21 +234,28 @@ function Get-CurlMessage([int]$Code) {
 }
 
 function Invoke-Curl([string]$Url, [string]$Part, [int64]$Total, [string]$Name, [switch]$NoRevocationCheck) {
+    Assert-HttpsUrl $Url
     # -C - resumes a half-finished download if Install is clicked again. The speed limit
     # ends a connection that has quietly died, which --retry then reopens.
-    # Its own error message, such as the HTTP status or a TLS failure, goes to a file for the log.
-    $errors = [IO.Path]::GetTempFileName()
-    $curlArgs = @('-L', '--fail', '--silent', '--show-error', '--retry', '5', '--retry-delay', '5',
+    # Its own error message is read straight from stderr, with no file in the user's temp folder.
+    $curlArgs = @('-L', '--proto', '=https', '--fail', '--silent', '--show-error', '--retry', '5', '--retry-delay', '5',
         '--connect-timeout', '30', '--speed-limit', '1024', '--speed-time', '120',
-        '--stderr', "`"$errors`"", '-C', '-', '-o', "`"$Part`"", "`"$Url`"")
+        '-C', '-', '-o', "`"$Part`"", '--', "`"$Url`"")
     if ($NoRevocationCheck) { $curlArgs = @('--ssl-no-revoke') + $curlArgs }
     $proxy = Get-CurlProxy $Url
     # An empty -U : means sign in to the proxy as the current Windows user.
-    if ($proxy) { $curlArgs = @('--proxy', "`"$proxy`"", '--proxy-anyauth', '-U', ':') + $curlArgs }
-    $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
-    $proc = Start-Process -FilePath $curl -ArgumentList $curlArgs -PassThru -WindowStyle Hidden
+    if ($proxy -and $proxy -notmatch '[\s"\x00-\x1f]') { $curlArgs = @('--proxy', "`"$proxy`"", '--proxy-anyauth', '-U', ':') + $curlArgs }
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = Get-SystemTool 'curl.exe'
+    $psi.Arguments = $curlArgs -join ' '
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardError = $true
+    $proc = [Diagnostics.Process]::Start($psi)
     $null = $proc.Handle   # keeps ExitCode readable after the process exits
-    $Sync.ChildPid = $proc.Id   # lets the app stop the download if it is closed
+    $stderrTask = $proc.StandardError.ReadToEndAsync()
+    $Sync.ChildProcess = $proc   # lets the app stop this exact process if it is closed
+    $Sync.ChildPid = $proc.Id
     Set-Status "Downloading $Name..."
     try {
         while (-not $proc.HasExited) {
@@ -251,15 +269,18 @@ function Invoke-Curl([string]$Url, [string]$Part, [int64]$Total, [string]$Name, 
             }
             Start-Sleep -Milliseconds 700
         }
+        $proc.WaitForExit()
         $code = $proc.ExitCode
         if ($code -ne 0) {
-            $said = try { @(Get-Content -LiteralPath $errors -ErrorAction Stop | Where-Object { $_.Trim() }) | Select-Object -Last 1 } catch { $null }
+            $stderr = if ($stderrTask.Wait(2000)) { $stderrTask.Result } else { '' }
+            $said = @($stderr -split '\r?\n' | Where-Object { $_.Trim() }) | Select-Object -Last 1
             if ($said) { Write-Log "curl: $($said.Trim())" }
         }
         $code
     } finally {
+        $Sync.ChildProcess = $null
         $Sync.ChildPid = $null   # that number can go to another process now
-        Remove-Item -LiteralPath $errors -Force -ErrorAction SilentlyContinue
+        try { $proc.Dispose() } catch { }
     }
 }
 
@@ -318,13 +339,15 @@ function Invoke-Download($Download, [string]$Path) {
 }
 
 # With no checksum to go on, this is what stops a web page saved as an ISO being used again and again.
-function Test-IsoFile([string]$Path) {
-    $stream = [IO.File]::OpenRead($Path)
+function Test-IsoFile([string]$Path, [IO.Stream]$Stream = $null) {
+    $opened = $null
+    $source = if ($Stream) { $Stream } else { $opened = [IO.File]::OpenRead($Path); $opened }
     try {
-        [void]$stream.Seek(32769, 'Begin')
+        if ($source.Length -lt 32774) { return $false }
+        [void]$source.Seek(32769, 'Begin')
         $bytes = New-Object byte[] 5
-        $stream.Read($bytes, 0, 5) -eq 5 -and [Text.Encoding]::ASCII.GetString($bytes) -ceq 'CD001'
-    } finally { $stream.Dispose() }
+        $source.Read($bytes, 0, 5) -eq 5 -and [Text.Encoding]::ASCII.GetString($bytes) -ceq 'CD001'
+    } finally { if ($opened) { $opened.Dispose() } }
 }
 
 # Returns the ISO held open (see Open-IsoHold), checked through that same handle. The caller closes it.
@@ -332,7 +355,7 @@ function Get-Iso($Download, [string]$Path) {
     if (Test-Path -LiteralPath $Path) {
         $hold = Open-IsoHold $Path
         try {
-            $good = if ($Download.Sha256) { Test-Sha256 $Path $Download.Sha256 $hold.Stream } else { Test-IsoFile $Path }
+            $good = if ($Download.Sha256) { Test-Sha256 $Path $Download.Sha256 $hold.Stream } else { Test-IsoFile $Path $hold.Stream }
             if ($good) {
                 Write-Log "Using the copy already in $Path"
                 return $hold
@@ -356,7 +379,7 @@ function Get-Iso($Download, [string]$Path) {
             }
             Write-Log 'Checksum matches the official one.'
         } else {
-            if (-not (Test-IsoFile $Path)) {
+            if (-not (Test-IsoFile $Path $hold.Stream)) {
                 Close-IsoHold $hold
                 Remove-Item -LiteralPath $Path -Force
                 throw 'What downloaded isn''t an ISO. A network filter or a busy server may have sent a web page instead. Click Install to try again.'
