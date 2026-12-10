@@ -17,8 +17,12 @@ function Remove-PersonalNames([string]$Text) {
     foreach ($name in @($names | Where-Object { $_ -and $_.Length -ge 2 } | Sort-Object -Unique | Sort-Object Length -Descending)) {
         $Text = $Text -ireplace [regex]::Escape($name), '<hidden>'
     }
-    # A work OneDrive is named after the organisation.
-    $Text -ireplace 'OneDrive - [^\\/\r\n]+', 'OneDrive - <hidden>'
+    # A work OneDrive is named after the organisation, and Microsoft accounts can shorten the Users folder name.
+    $Text = $Text -ireplace 'OneDrive - [^\\/\r\n]+', 'OneDrive - <hidden>'
+    $Text = $Text -ireplace '(?<=\\Users\\)(?!(?:Public|Default|Default User|All Users)(?:\\|$))[^\\/\r\n]+', '<hidden>'
+    # Credentials or expiring tokens in logged download and proxy addresses.
+    $Text = $Text -ireplace '(https?://)[^/\s@]+@', '$1<hidden>@'
+    $Text -ireplace '(https?://[^\s?]+)\?[^\s]+', '$1?<hidden>'
 }
 
 function Get-Report {
@@ -49,7 +53,7 @@ function Get-Report {
         try {
             # A report has to come quickly, so it takes Windows' answer only if it's there.
             $space = Get-SpaceInfo '' 10 -Join
-            "C: free $([math]::Floor((Get-Volume -DriveLetter $env:SystemDrive.TrimEnd(':')).SizeRemaining / 1GB)) GB, can shrink to $([math]::Ceiling($space.MinSize / 1GB)) GB, usable $($space.UsableGB) GB"
+            "$env:SystemDrive free $([math]::Floor((Get-Volume -DriveLetter $env:SystemDrive.TrimEnd(':')).SizeRemaining / 1GB)) GB, can shrink to $([math]::Ceiling($space.MinSize / 1GB)) GB, usable $($space.UsableGB) GB"
         } catch { "(could not measure C: $($_.Exception.Message))" }
         "Storage controllers: $(@(Get-StorageControllers) -join ', ')"
         "Last file Windows can't move: $(Get-ShrinkBlocker $null 10 -Reuse). Make room: $(Get-RoomPhase)"

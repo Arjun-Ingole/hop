@@ -82,7 +82,7 @@ function Format-VolumeList($Volumes) {
 # Folders on an EFI partition holding a Linux boot loader, and not hop's. Makers' own folders, such as
 # \EFI\Dell, have no such file, and aren't systems.
 function Get-EspLoaderFolders([string]$Root) {
-    $keep = @('Microsoft', 'Boot') + @($EspFolders | ForEach-Object { Split-Path $_ -Leaf })
+    $keep = @('Microsoft', 'Boot') + @($EspFolders + $ShrinkFolder | ForEach-Object { Split-Path $_ -Leaf })
     foreach ($folder in @(Get-ChildItem -LiteralPath (Join-Path $Root 'EFI') -Directory -Force | Where-Object { $_.Name -notin $keep })) {
         if (@(Get-ChildItem -LiteralPath $folder.FullName -File -Force | Where-Object { $_.Name -match $LinuxLoaderPattern }).Count) { $folder.Name }
     }
@@ -105,7 +105,7 @@ function Get-SystemsOnWindowsEsp {
     $entries = @(Get-BootEntries | Where-Object { $_.PartitionGuid -eq $esp.Guid -and $_.Path -and $_.Description -notmatch $EntryPattern })
     $folders = @(Use-Esp { param($root) Get-EspLoaderFolders $root })
     $linux = foreach ($folder in $folders) {
-        $entry = $entries | Where-Object { ($_.Path -split '\\')[2] -eq $folder } | Select-Object -First 1
+        $entry = $entries | Where-Object { (Get-EspFolderName $_.Path) -eq $folder } | Select-Object -First 1
         if ($entry.Description) { $entry.Description } else { $folder }
     }
     @(@($linux) + @(Get-OtherWindowsLoaders) | Where-Object { $_ } | Select-Object -Unique)

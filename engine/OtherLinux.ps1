@@ -88,6 +88,17 @@ function Get-FileSystemUuid($Partition) {
     try { [Hop.DiskProbe]::ReadUuid($Partition.DiskNumber, [int64]$Partition.Offset) } catch { $null }
 }
 
+# The folder directly under \EFI\ that a startup entry starts from, or nothing. Rejects anything that could
+# leave \EFI\ (such as ..), and accepts paths with or without a leading backslash.
+function Get-EspFolderName([string]$Path) {
+    if (-not $Path) { return }
+    $parts = $Path.TrimStart('\') -split '\\'
+    if ($parts.Count -lt 3 -or $parts[0] -ne 'EFI') { return }
+    $folder = $parts[1]
+    if (-not $folder -or $folder -match '^\.\.?$' -or $folder -match '[\\/:*?"<>|]') { return }
+    $folder
+}
+
 # The IDs each loader folder's small grub.cfg names: that's how GRUB finds the Linux it belongs to.
 function Read-EspLoaderIds([string]$Root, [string[]]$Folders) {
     $ids = @{}
@@ -131,12 +142,12 @@ function Find-OtherSystem([int]$Disk) {
     $others = @($entries | Where-Object { $_.PartitionGuid -and $_.Path -and $_.Path -notlike '\EFI\Microsoft\*' -and $_.Description -notmatch $EntryPattern })
 
     $shared = @($others | Where-Object { $_.PartitionGuid -eq $windowsEsp -and $_.Path -match $LinuxLoaderPattern })
-    $owned = @(Get-OwnedEspFolders @($shared | ForEach-Object { ($_.Path -split '\\')[2] } | Sort-Object -Unique) $linux $Disk)
+    $owned = @(Get-OwnedEspFolders @($shared | ForEach-Object { Get-EspFolderName $_.Path } | Where-Object { $_ } | Sort-Object -Unique) $linux $Disk)
     $boot = @($others | Where-Object {
             $removing -contains $_.PartitionGuid -or ($own -contains $_.PartitionGuid -and $_.Path -match $LinuxLoaderPattern) -or
-            ($_.PartitionGuid -eq $windowsEsp -and $_.Path -match $LinuxLoaderPattern -and $owned -contains ($_.Path -split '\\')[2])
+            ($_.PartitionGuid -eq $windowsEsp -and $_.Path -match $LinuxLoaderPattern -and $owned -contains (Get-EspFolderName $_.Path))
         })
-    $kept = @($shared | Where-Object { $owned -notcontains ($_.Path -split '\\')[2] } | ForEach-Object { $_.Description } | Select-Object -Unique)
+    $kept = @($shared | Where-Object { $owned -notcontains (Get-EspFolderName $_.Path) } | ForEach-Object { $_.Description } | Select-Object -Unique)
 
     # Only when Windows' own EFI partition is known for certain, so it can never be picked.
     $esps = if (-not $microsoft.Count) { @() } else {
@@ -185,6 +196,7 @@ function Invoke-Diskpart([string[]]$Commands) {
 function Remove-PartitionByGuid([string]$Guid, [int]$DiskNumber) {
     $partition = Get-Partition -DiskNumber $DiskNumber -ErrorAction SilentlyContinue | Where-Object Guid -eq $Guid | Select-Object -First 1
     if (-not $partition) { return }
+    if ($partition.IsSystem -or $partition.IsBoot) { throw "Refusing to remove partition $($partition.PartitionNumber): Windows needs it to start." }
     try {
         Remove-Partition -DiskNumber $partition.DiskNumber -PartitionNumber $partition.PartitionNumber -Confirm:$false
         return
@@ -224,8 +236,9 @@ function Remove-OtherSystem([string]$Selection) {
     }
 
     # Its boot loader files on Windows' EFI partition, e.g. \EFI\pond.
+    $keep = @('Microsoft', 'Boot') + @($EspFolders + $ShrinkFolder | ForEach-Object { Split-Path $_ -Leaf })
     $folders = @($other.Entries | Where-Object { $_.PartitionGuid -eq $other.WindowsEsp } |
-        ForEach-Object { ($_.Path -split '\\')[2] } | Where-Object { $_ -and $_ -notin @('Microsoft', 'Boot') } | Sort-Object -Unique)
+        ForEach-Object { Get-EspFolderName $_.Path } | Where-Object { $_ -and $_ -notin $keep } | Sort-Object -Unique)
     if ($folders.Count) {
         Use-Esp {
             param($root)

@@ -38,7 +38,7 @@ function Get-LinuxBootNumbers {
     try {
         Use-Esp {
             param($root)
-            $skip = @(@('EFI\Microsoft', 'EFI\Boot') + $EspFolders | ForEach-Object { (Join-Path $root $_) + '\' })
+            $skip = @(@('EFI\Microsoft', 'EFI\Boot', $ShrinkFolder) + $EspFolders | ForEach-Object { (Join-Path $root $_) + '\' })
             $files = @(Get-ChildItem -LiteralPath $root -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.efi', '.cfg', '.conf' -and $_.Length -le 32MB })
             $own = @($files | Where-Object { $path = $_.FullName; -not @($skip | Where-Object { $path.StartsWith($_, 'OrdinalIgnoreCase') }).Count })
             # The fallback loader in EFI\Boot can be Linux's too, but it's Windows' as often, so it alone can't say Linux is here.
