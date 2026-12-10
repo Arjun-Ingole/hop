@@ -143,20 +143,33 @@ namespace Hop
             EnablePrivilege();
             if (Read(EntryName(number)) != null) Write(EntryName(number), null);
             var order = new List<ushort>(BootOrder());
-            if (order.Remove((ushort)number)) WriteBootOrder(order);
+            if (order.RemoveAll(n => n == (ushort)number) > 0) WriteBootOrder(order);
             var next = Read("BootNext");
             if (next != null && next.Length >= 2 && BitConverter.ToUInt16(next, 0) == number) Write("BootNext", null);
         }
 
         /// <summary>Numbers of the entries whose description contains <paramref name="text"/>.</summary>
-        public static int[] FindEntries(string text)
+        public static int[] FindEntries(string text) => FindEntriesAny(new[] { text });
+
+        /// <summary>Numbers of the entries whose description contains any of <paramref name="texts"/>, reading each entry once.</summary>
+        public static int[] FindEntriesAny(string[] texts)
         {
             EnablePrivilege();
             var found = new List<int>();
+            if (texts == null || texts.Length == 0) return found.ToArray();
             foreach (int number in EntryNumbers())
             {
                 var data = TryRead(EntryName(number));
-                if (data != null && Description(data).Contains(text)) found.Add(number);
+                if (data == null) continue;
+                string description = Description(data);
+                foreach (string text in texts)
+                {
+                    if (!string.IsNullOrEmpty(text) && description.Contains(text))
+                    {
+                        found.Add(number);
+                        break;
+                    }
+                }
             }
             return found.ToArray();
         }
@@ -187,7 +200,8 @@ namespace Hop
                     }
                     else if (type == 0x04 && subtype == 0x04)
                     {
-                        entry.Path = Encoding.Unicode.GetString(data, node + 4, length - 4).TrimEnd('\0');
+                        string part = Encoding.Unicode.GetString(data, node + 4, length - 4).TrimEnd('\0');
+                        entry.Path = string.IsNullOrEmpty(entry.Path) ? part : entry.Path.TrimEnd('\\') + "\\" + part.TrimStart('\\');
                     }
                     node += length;
                 }
@@ -301,19 +315,26 @@ namespace Hop
             }
         }
 
+        const int ErrorInsufficientBuffer = 122;
+
         static byte[] Read(string name)
         {
-            var buffer = new byte[8192];
-            uint length = GetFirmwareEnvironmentVariable(name, GlobalVariables, buffer, (uint)buffer.Length);
-            if (length == 0)
+            for (int capacity = 8192; capacity <= 262144; capacity *= 4)
             {
+                var buffer = new byte[capacity];
+                uint length = GetFirmwareEnvironmentVariable(name, GlobalVariables, buffer, (uint)buffer.Length);
+                if (length > 0)
+                {
+                    var data = new byte[length];
+                    Array.Copy(buffer, data, length);
+                    return data;
+                }
                 int error = Marshal.GetLastWin32Error();
                 if (error == ErrorEnvVarNotFound) return null;
+                if (error == ErrorInsufficientBuffer && capacity < 262144) continue;
                 throw new Win32Exception(error, $"Could not read the firmware variable {name}. {WindowsError(error)}");
             }
-            var data = new byte[length];
-            Array.Copy(buffer, data, length);
-            return data;
+            return null;
         }
 
         // For listing: one variable the firmware won't hand over shouldn't hide the others.

@@ -223,60 +223,62 @@ namespace Hop
             TextKit.Draw(g, right, rightFont, Mode == DriveMode.Edit ? Tertiary : Ink, Width - rightWidth, headerBaseline);
 
             var bar = Bar;
-            var saved = g.Clip;
-            using (var clip = RoundedRect(bar, F(12))) g.SetClip(clip);
-
-            if (Mode == DriveMode.Stuck)
+            using (var saved = g.Clip)
             {
-                DrawStuck(g, bar);
+                using (var clip = RoundedRect(bar, F(12))) g.SetClip(clip);
+
+                if (Mode == DriveMode.Stuck)
+                {
+                    DrawStuck(g, bar);
+                    g.Clip = saved;
+                    return;
+                }
+
+                float usedRight = bar.X + Math.Min(UsedGB, WindowsGB) * PxPerGB;
+                using (var used = new SolidBrush(DriveUsed)) g.FillRectangle(used, bar.X, bar.Y, Math.Max(0, Math.Min(usedRight, WindowsRight) - bar.X), bar.Height);
+                if (WindowsRight > usedRight)
+                    using (var free = new SolidBrush(DriveFree)) g.FillRectangle(free, usedRight, bar.Y, WindowsRight - usedRight, bar.Height);
+
+                var linux = new RectangleF(LinuxLeft, bar.Y, bar.Right - LinuxLeft, bar.Height);
+                bool preparing = Mode == DriveMode.Progress;
+                var linuxFill = preparing ? Mix(Color.White, Brand, 0.18f) : Brand;
+                using (var brush = new SolidBrush(linuxFill)) g.FillRectangle(brush, linux);
+                using (var brush = new SolidBrush(Mix(Color.White, Brand, 0.42f)))
+                    g.FillRectangle(brush, InstallerLeft, bar.Y, LinuxLeft - F(Gap) - InstallerLeft, bar.Height);
+
+                // What Windows can't release yet: Linux can have it, but only after Make room. The line is where it can go now.
+                if (NeedsRoomPast)
+                {
+                    float from = HandleXFor(MaxLinuxGB), to = HandleXFor(Math.Max(ReleasableGB, MinLinuxGB - 1));
+                    using (var stripes = new HatchBrush(HatchStyle.WideUpwardDiagonal, Color.FromArgb(70, Ink), Color.Transparent))
+                        g.FillRectangle(stripes, from, bar.Y, Math.Max(0, to - from), bar.Height);
+                    if (ReleasableGB >= MinLinuxGB)
+                        using (var line = new SolidBrush(Color.FromArgb(150, Ink))) g.FillRectangle(line, to - F(1), bar.Y, F(2), bar.Height);
+                }
+
+                // Labels sit on the bottom edge; in progress mode they make room for the progress line.
+                float labelBottom = bar.Bottom - F(preparing ? 26 : 14);
+                DrawLabels(g, new RectangleF(bar.X + F(16), bar.Y, WindowsRight - bar.X - F(32), bar.Height), labelBottom,
+                    IsFreeSpace ? "Free space" : DriveLabel,
+                    IsFreeSpace ? $"{Math.Max(0, TailFreeGB - linuxGB - InstallerGB)} GB stays free" : $"{UsedGB} GB used · {Math.Max(0, WindowsAfterGB - UsedGB)} GB free",
+                    Ink, DriveUsedText, IsFreeSpace ? null : $"{UsedGB} GB used");
+
+                var onLinux = preparing ? Mix(Brand, Color.Black, 0.45f) : TextOn(Brand);
+                var onLinuxSoft = preparing ? Mix(Brand, Color.Black, 0.2f) : Color.FromArgb(210, onLinux);
+                // Linux can want more than the bar has, on a space smaller than its least.
+                float linuxLabel = Math.Max(linux.X, bar.X);
+                DrawLabels(g, new RectangleF(linuxLabel + F(18), bar.Y, bar.Right - linuxLabel - F(34), bar.Height), labelBottom,
+                    SystemName, $"{linuxGB} GB", onLinux, onLinuxSoft);
+
+                if (preparing && linux.Width > F(60))
+                {
+                    var track = new RectangleF(linux.X + F(18), bar.Bottom - F(18), linux.Width - F(34), F(4));
+                    FillRounded(g, Mix(Color.White, Brand, 0.35f), track, F(2));
+                    if (shownProgress > 0)
+                        FillRounded(g, Brand, new RectangleF(track.X, track.Y, Math.Max(track.Height, track.Width * shownProgress), track.Height), F(2));
+                }
                 g.Clip = saved;
-                return;
             }
-
-            float usedRight = bar.X + Math.Min(UsedGB, WindowsGB) * PxPerGB;
-            using (var used = new SolidBrush(DriveUsed)) g.FillRectangle(used, bar.X, bar.Y, Math.Max(0, Math.Min(usedRight, WindowsRight) - bar.X), bar.Height);
-            if (WindowsRight > usedRight)
-                using (var free = new SolidBrush(DriveFree)) g.FillRectangle(free, usedRight, bar.Y, WindowsRight - usedRight, bar.Height);
-
-            var linux = new RectangleF(LinuxLeft, bar.Y, bar.Right - LinuxLeft, bar.Height);
-            bool preparing = Mode == DriveMode.Progress;
-            var linuxFill = preparing ? Mix(Color.White, Brand, 0.18f) : Brand;
-            using (var brush = new SolidBrush(linuxFill)) g.FillRectangle(brush, linux);
-            using (var brush = new SolidBrush(Mix(Color.White, Brand, 0.42f)))
-                g.FillRectangle(brush, InstallerLeft, bar.Y, LinuxLeft - F(Gap) - InstallerLeft, bar.Height);
-
-            // What Windows can't release yet: Linux can have it, but only after Make room. The line is where it can go now.
-            if (NeedsRoomPast)
-            {
-                float from = HandleXFor(MaxLinuxGB), to = HandleXFor(Math.Max(ReleasableGB, MinLinuxGB - 1));
-                using (var stripes = new HatchBrush(HatchStyle.WideUpwardDiagonal, Color.FromArgb(70, Ink), Color.Transparent))
-                    g.FillRectangle(stripes, from, bar.Y, Math.Max(0, to - from), bar.Height);
-                if (ReleasableGB >= MinLinuxGB)
-                    using (var line = new SolidBrush(Color.FromArgb(150, Ink))) g.FillRectangle(line, to - F(1), bar.Y, F(2), bar.Height);
-            }
-
-            // Labels sit on the bottom edge; in progress mode they make room for the progress line.
-            float labelBottom = bar.Bottom - F(preparing ? 26 : 14);
-            DrawLabels(g, new RectangleF(bar.X + F(16), bar.Y, WindowsRight - bar.X - F(32), bar.Height), labelBottom,
-                IsFreeSpace ? "Free space" : DriveLabel,
-                IsFreeSpace ? $"{Math.Max(0, TailFreeGB - linuxGB - InstallerGB)} GB stays free" : $"{UsedGB} GB used · {Math.Max(0, WindowsAfterGB - UsedGB)} GB free",
-                Ink, DriveUsedText, IsFreeSpace ? null : $"{UsedGB} GB used");
-
-            var onLinux = preparing ? Mix(Brand, Color.Black, 0.45f) : TextOn(Brand);
-            var onLinuxSoft = preparing ? Mix(Brand, Color.Black, 0.2f) : Color.FromArgb(210, onLinux);
-            // Linux can want more than the bar has, on a space smaller than its least.
-            float linuxLabel = Math.Max(linux.X, bar.X);
-            DrawLabels(g, new RectangleF(linuxLabel + F(18), bar.Y, bar.Right - linuxLabel - F(34), bar.Height), labelBottom,
-                SystemName, $"{linuxGB} GB", onLinux, onLinuxSoft);
-
-            if (preparing && linux.Width > F(60))
-            {
-                var track = new RectangleF(linux.X + F(18), bar.Bottom - F(18), linux.Width - F(34), F(4));
-                FillRounded(g, Mix(Color.White, Brand, 0.35f), track, F(2));
-                if (shownProgress > 0)
-                    FillRounded(g, Brand, new RectangleF(track.X, track.Y, Math.Max(track.Height, track.Width * shownProgress), track.Height), F(2));
-            }
-            g.Clip = saved;
 
             if (Mode == DriveMode.Edit) DrawHandle(g, bar);
 

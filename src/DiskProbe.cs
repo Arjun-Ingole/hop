@@ -25,26 +25,31 @@ namespace Hop
 
         public static byte[] ReadHead(int diskNumber, long offset)
         {
-            var handle = CreateFile($@"\\.\PhysicalDrive{diskNumber}", GenericRead, ShareRead | ShareWrite, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
-            if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not read the disk.");
-            using (var disk = new FileStream(handle, FileAccess.Read, 1, false))
+            using (var handle = CreateFile($@"\\.\PhysicalDrive{diskNumber}", GenericRead, ShareRead | ShareWrite, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero))
             {
-                disk.Position = offset;
-                var head = new byte[HeadSize];
-                int read = 0, count;
-                while (read < head.Length && (count = disk.Read(head, read, head.Length - read)) > 0) read += count;
-                return head;
+                if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not read the disk.");
+                using (var disk = new FileStream(handle, FileAccess.Read, 1, false))
+                {
+                    disk.Position = offset;
+                    var head = new byte[HeadSize];
+                    int read = 0, count;
+                    while (read < head.Length && (count = disk.Read(head, read, head.Length - read)) > 0) read += count;
+                    if (read == 0) throw new EndOfStreamException("Could not read any bytes from the partition.");
+                    if (read < head.Length) Array.Resize(ref head, read);
+                    return head;
+                }
             }
         }
 
         /// <summary>True when the bytes are all zero, as on a partition nothing has been written to.</summary>
-        public static bool IsBlank(byte[] head) => Array.TrueForAll(head, b => b == 0);
+        public static bool IsBlank(byte[] head) => head != null && head.Length > 0 && Array.TrueForAll(head, b => b == 0);
 
         /// <summary>The name of the ext2/3/4 file system these bytes start, or null if they start something else.</summary>
         public static string ExtLabel(byte[] head)
         {
             if (Identify(head) != "ext") return null;
             const int start = 1024 + 120, size = 16;
+            if (head.Length < start + size) return null;
             int length = 0;
             while (length < size && head[start + length] != 0) length++;
             return Encoding.ASCII.GetString(head, start, length);
@@ -63,12 +68,14 @@ namespace Hop
 
         static string Uuid(byte[] data, int offset)
         {
+            if (data == null || offset + 16 > data.Length) return null;
             string hex = BitConverter.ToString(data, offset, 16).Replace("-", "").ToLowerInvariant();
             return $"{hex.Substring(0, 8)}-{hex.Substring(8, 4)}-{hex.Substring(12, 4)}-{hex.Substring(16, 4)}-{hex.Substring(20)}";
         }
 
         public static string Identify(byte[] head)
         {
+            if (head == null) return null;
             if (Has(head, 3, "-FVE-FS-")) return "bitlocker";
             if (Has(head, 0, "XFSB")) return "xfs";
             if (Has(head, 0, "LUKS") && head.Length > 5 && head[4] == 0xBA && head[5] == 0xBE) return "luks";

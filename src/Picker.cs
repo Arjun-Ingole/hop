@@ -36,6 +36,7 @@ namespace Hop
             DropShadowEnabled = true;
             Renderer = new BorderlessRenderer();
             Items.Add(host);
+            Closed += (s, e) => { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => { if (!IsDisposed) Dispose(); })); };
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -281,36 +282,38 @@ namespace Hop
             var note = Font(13);
             float itemH = F(ItemHeight), pad = F(Pad);
 
-            var saved = g.Clip;
-            g.SetClip(new RectangleF(0, ListTop, Width, itemH * Rows));
-            for (int i = scroll; i < Math.Min(items.Count, scroll + VisibleItems); i++)
+            using (var saved = g.Clip)
             {
-                var d = items[i];
-                var row = new RectangleF(pad, ListTop + (i - scroll) * itemH, Width - 2 * pad, itemH);
-                bool selected = i == current;
-                if (selected) FillRounded(g, Fill, row, F(8));
-                else if (i == hot && !footerHot) FillRounded(g, FillHover, row, F(8));
+                g.SetClip(new RectangleF(0, ListTop, Width, itemH * Rows));
+                for (int i = scroll; i < Math.Min(items.Count, scroll + VisibleItems); i++)
+                {
+                    var d = items[i];
+                    var row = new RectangleF(pad, ListTop + (i - scroll) * itemH, Width - 2 * pad, itemH);
+                    bool selected = i == current;
+                    if (selected) FillRounded(g, Fill, row, F(8));
+                    else if (i == hot && !footerHot) FillRounded(g, FillHover, row, F(8));
 
-                float x = row.X + F(12);
-                if (d.Logo != null)
-                {
-                    DrawImageFit(g, Theme.Logo(d.Logo), new RectangleF(x, row.Y + (itemH - F(22)) / 2, F(22), F(22)));
-                    x += F(22 + 12);
+                    float x = row.X + F(12);
+                    if (d.Logo != null)
+                    {
+                        DrawImageFit(g, Theme.Logo(d.Logo), new RectangleF(x, row.Y + (itemH - F(22)) / 2, F(22), F(22)));
+                        x += F(22 + 12);
+                    }
+                    float baseline = TextKit.BaselineIn(name, row.Y, itemH);
+                    float checkLeft = row.Right - F(12 + 16);
+                    string noteText = TextKit.Ellipsize(d.Note ?? "", note, (checkLeft - F(12) - x) * 0.7f);
+                    float noteWidth = TextKit.Width(noteText, note);
+                    TextKit.Draw(g, TextKit.Ellipsize(d.Name, name, checkLeft - F(12) - noteWidth - F(12) - x), name, d.Dimmed ? Tertiary : Ink, x, baseline);
+                    TextKit.Draw(g, noteText, note, Tertiary, checkLeft - F(12) - noteWidth, TextKit.BaselineIn(note, row.Y, itemH));
+                    if (selected)
+                    {
+                        float cx = checkLeft + F(9), cy = row.Y + itemH / 2;
+                        using (var pen = new Pen(Ink, F(1.8f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                            g.DrawLines(pen, new[] { new PointF(cx - F(4.5f), cy + F(0.2f)), new PointF(cx - F(1.4f), cy + F(3.2f)), new PointF(cx + F(4.5f), cy - F(3.2f)) });
+                    }
                 }
-                float baseline = TextKit.BaselineIn(name, row.Y, itemH);
-                float checkLeft = row.Right - F(12 + 16);
-                string noteText = TextKit.Ellipsize(d.Note ?? "", note, (checkLeft - F(12) - x) * 0.7f);
-                float noteWidth = TextKit.Width(noteText, note);
-                TextKit.Draw(g, TextKit.Ellipsize(d.Name, name, checkLeft - F(12) - noteWidth - F(12) - x), name, d.Dimmed ? Tertiary : Ink, x, baseline);
-                TextKit.Draw(g, noteText, note, Tertiary, checkLeft - F(12) - noteWidth, TextKit.BaselineIn(note, row.Y, itemH));
-                if (selected)
-                {
-                    float cx = checkLeft + F(9), cy = row.Y + itemH / 2;
-                    using (var pen = new Pen(Ink, F(1.8f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                        g.DrawLines(pen, new[] { new PointF(cx - F(4.5f), cy + F(0.2f)), new PointF(cx - F(1.4f), cy + F(3.2f)), new PointF(cx + F(4.5f), cy - F(3.2f)) });
-                }
+                g.Clip = saved;
             }
-            g.Clip = saved;
 
             if (MaxScroll > 0)
             {

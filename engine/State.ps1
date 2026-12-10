@@ -60,7 +60,7 @@ function Get-LeftoverList {
 }
 
 function Get-FirmwareEntries {
-    try { @($EntryMarkers | ForEach-Object { [Hop.Firmware]::FindEntries($_) }) } catch { Write-Log "Could not read startup entries: $($_.Exception.Message)"; @() }
+    try { @([Hop.Firmware]::FindEntriesAny($EntryMarkers)) } catch { Write-Log "Could not read startup entries: $($_.Exception.Message)"; @() }
 }
 
 # Earlier hop builds made startup entries with bcdedit; those live in the BCD store.
