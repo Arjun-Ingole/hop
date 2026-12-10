@@ -5,6 +5,18 @@
 ### Changed
 
 - hop's shrink tool can see the eMMC storage of older Atom and Celeron laptops, and shows how far it has got while it shrinks. This comes with the next shrink image, shrink-2: 0.3.5 still uses shrink-1, which was tested end to end.
+- Opening hop to Restart, Undo, Clean up or finish Make room no longer waits for Windows to measure C:. Listing drives no longer re-checks the same disk for each partition, scanning startup entries reads firmware once instead of twice, and checking copied small files uses less memory.
+- Windows DLLs and system tools are loaded only from System32, download error output no longer uses a file in the user's temp folder, download URLs are restricted to HTTPS, and bug reports also hide shortened Microsoft-account profile folder names, download tokens and proxy credentials.
+
+### Fixed
+
+- The low-memory warning no longer recommends Lubuntu (which is refused) and recommends Xubuntu and Linux Mint Xfce instead. The custom-ISO error and file picker no longer say non-Ubuntu ISOs must keep their original file names.
+- Choosing your own renamed Ultramarine ISO now recognises it from its boot menu.
+- Switching drives while Windows is still measuring C: no longer holds up Make room, deleting restore points or copying a bug report.
+- On non-English Windows, downloads now still fall back to TLS 1.2 when the default TLS handshake fails.
+- If Windows refuses to restart into hop's shrink tool, hop now clears the one-time startup entry so it doesn't run on an unrelated later restart.
+- Make room no longer aborts if clearing the change journal writes an error message, and shows its notice straight away if restoring settings gave up on startup.
+- Firmware boot entries split across multiple file-path nodes, oversized firmware variables, duplicate `BootOrder` entries, and truncated 64-bit EFI headers are handled without failing.
 
 ## 0.3.5 - 2026-11-28
 

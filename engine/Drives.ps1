@@ -82,53 +82,55 @@ function Get-DiskAttachment($Disk) {
 #
 # With -Windows it's C: itself, which keeps what hop has always checked and nothing more. Its disk
 # gets the same disk checks as C:, so an RST laptop still only gets a warning for D:.
-function Get-DriveBlocker($Disk, $Partition, [switch]$Windows) {
-    $windowsDisk = $Windows -or $Disk.Number -eq (Get-WindowsPartition).DiskNumber
-    $name = Get-DiskLabel $Disk
+function Get-DriveBlocker($Disk, $Partition, [switch]$Windows, [switch]$DiskChecked, $Volume = $null) {
+    if (-not $DiskChecked) {
+        $windowsDisk = $Windows -or $Disk.Number -eq (Get-WindowsPartition).DiskNumber
+        $name = Get-DiskLabel $Disk
 
-    if ($Disk.PartitionStyle -ne 'GPT') {
-        if ($windowsDisk) { return 'The Windows disk uses the old MBR layout. hop only works on GPT disks.' }
-        if ($Disk.PartitionStyle -eq 'RAW') { return "$name isn't set up yet. Set it up as GPT in Disk Management, then open hop again." }
-        return "$name uses the old MBR layout. hop only works on GPT disks."
-    }
-    if ($Disk.BusType -in @('File Backed Virtual', 'Spaces')) {
-        if ($windowsDisk) { return 'Windows is running from a virtual disk or Storage Spaces, which hop cannot resize.' }
-        return "$name is a virtual disk or part of Storage Spaces, which hop cannot use."
-    }
-    if (-not $windowsDisk) {
-        if ($Disk.BusType -eq 'RAID') { return "$name is in RAID mode, which most Linux installers can't see." }
-        # eMMC is soldered in, so it isn't any of what the next line says.
-        if ($Disk.BusType -eq 'MMC') { return "$name is eMMC storage, which hop hasn't been tried on as a second disk." }
-        if ($Disk.BusType -notin $InternalBusTypes) { return "$name is a USB, removable or network drive. Linux has to go on a drive inside this PC." }
-        $attachment = Get-DiskAttachment $Disk
-        if ($attachment -eq 'external') {
-            # A SATA disk isn't Thunderbolt or USB4. It's in a port set for hot-plug, which can also be a drive bay on the outside.
-            if ($Disk.BusType -in @('SATA', 'ATA')) { return "Windows says $name can be unplugged while the PC is running, because its SATA port has hot-plug turned on. Linux has to go on a drive that stays in. If this drive is inside the PC, turning off hot-plug for its port in the BIOS lets hop use it." }
-            return "$name can be unplugged while the PC is running, as a Thunderbolt or USB4 drive can. Linux has to go on a drive inside this PC."
+        if ($Disk.PartitionStyle -ne 'GPT') {
+            if ($windowsDisk) { return 'The Windows disk uses the old MBR layout. hop only works on GPT disks.' }
+            if ($Disk.PartitionStyle -eq 'RAW') { return "$name isn't set up yet. Set it up as GPT in Disk Management, then open hop again." }
+            return "$name uses the old MBR layout. hop only works on GPT disks."
         }
-        if ($attachment -ne 'internal') { return "hop can't tell whether $name is inside this PC or plugged in, as a Thunderbolt or USB4 drive is. Linux has to go on a drive inside this PC." }
-    }
-    if (-not $Windows) {
-        if ($Disk.IsOffline -eq $true) { return "$name is offline. Bring it online in Disk Management, then open hop again." }
-        if ($Disk.IsReadOnly -eq $true) { return "$name is read-only." }
-        if ($Disk.IsClustered -eq $true) { return "$name belongs to a cluster, which hop cannot use." }
-        if ($Disk.HealthStatus -in @('Warning', 'Unhealthy')) { return "Windows reports a problem with $name. Check it before putting Linux on it." }
-
-        $partitions = @(Get-Partition -DiskNumber $Disk.Number -ErrorAction SilentlyContinue)
-        if (@($partitions | Where-Object { $_.GptType -in $DynamicDiskTypes }).Count) { return "$name is a dynamic disk, which Linux installers can't use." }
+        if ($Disk.BusType -in @('File Backed Virtual', 'Spaces')) {
+            if ($windowsDisk) { return 'Windows is running from a virtual disk or Storage Spaces, which hop cannot resize.' }
+            return "$name is a virtual disk or part of Storage Spaces, which hop cannot use."
+        }
         if (-not $windowsDisk) {
-            foreach ($other in $partitions) {
-                if (Test-HoldsWindows (Get-LetterOf $other)) { return "$name has another copy of Windows on it. hop leaves that drive alone." }
+            if ($Disk.BusType -eq 'RAID') { return "$name is in RAID mode, which most Linux installers can't see." }
+            # eMMC is soldered in, so it isn't any of what the next line says.
+            if ($Disk.BusType -eq 'MMC') { return "$name is eMMC storage, which hop hasn't been tried on as a second disk." }
+            if ($Disk.BusType -notin $InternalBusTypes) { return "$name is a USB, removable or network drive. Linux has to go on a drive inside this PC." }
+            $attachment = Get-DiskAttachment $Disk
+            if ($attachment -eq 'external') {
+                # A SATA disk isn't Thunderbolt or USB4. It's in a port set for hot-plug, which can also be a drive bay on the outside.
+                if ($Disk.BusType -in @('SATA', 'ATA')) { return "Windows says $name can be unplugged while the PC is running, because its SATA port has hot-plug turned on. Linux has to go on a drive that stays in. If this drive is inside the PC, turning off hot-plug for its port in the BIOS lets hop use it." }
+                return "$name can be unplugged while the PC is running, as a Thunderbolt or USB4 drive can. Linux has to go on a drive inside this PC."
             }
-            if (@(Get-LinuxPartitions $partitions).Count) { return "$name already has Linux on it. Remove that first." }
+            if ($attachment -ne 'internal') { return "hop can't tell whether $name is inside this PC or plugged in, as a Thunderbolt or USB4 drive is. Linux has to go on a drive inside this PC." }
+        }
+        if (-not $Windows) {
+            if ($Disk.IsOffline -eq $true) { return "$name is offline. Bring it online in Disk Management, then open hop again." }
+            if ($Disk.IsReadOnly -eq $true) { return "$name is read-only." }
+            if ($Disk.IsClustered -eq $true) { return "$name belongs to a cluster, which hop cannot use." }
+            if ($Disk.HealthStatus -in @('Warning', 'Unhealthy')) { return "Windows reports a problem with $name. Check it before putting Linux on it." }
+
+            $partitions = @(Get-Partition -DiskNumber $Disk.Number -ErrorAction SilentlyContinue)
+            if (@($partitions | Where-Object { $_.GptType -in $DynamicDiskTypes }).Count) { return "$name is a dynamic disk, which Linux installers can't use." }
+            if (-not $windowsDisk) {
+                foreach ($other in $partitions) {
+                    if (Test-HoldsWindows (Get-LetterOf $other)) { return "$name has another copy of Windows on it. hop leaves that drive alone." }
+                }
+                if (@(Get-LinuxPartitions $partitions).Count) { return "$name already has Linux on it. Remove that first." }
+            }
         }
     }
     if (-not $Partition) { return }
 
     if ($Windows) {
-        $volume = Get-Volume -DriveLetter $env:SystemDrive.TrimEnd(':')
-        if ($volume.FileSystemType -ne 'NTFS') { return "Drive $env:SystemDrive uses $($volume.FileSystemType). Windows can only shrink NTFS drives." }
-        if ($volume.HealthStatus -in @('Warning', 'Unhealthy')) { return "Windows reports a problem with drive $env:SystemDrive. Run chkdsk $env:SystemDrive /f in an administrator terminal, restart, and open hop again." }
+        $vol = if ($Volume) { $Volume } else { Get-Volume -DriveLetter $env:SystemDrive.TrimEnd(':') }
+        if ($vol.FileSystemType -ne 'NTFS') { return "Drive $env:SystemDrive uses $($vol.FileSystemType). Windows can only shrink NTFS drives." }
+        if ($vol.HealthStatus -in @('Warning', 'Unhealthy')) { return "Windows reports a problem with drive $env:SystemDrive. Run chkdsk $env:SystemDrive /f in an administrator terminal, restart, and open hop again." }
         if (Test-BitLockerChanging $env:SystemDrive.TrimEnd(':')) { return "Drive $env:SystemDrive is being encrypted or decrypted by BitLocker. Wait for that to finish, then open hop again." }
         return
     }
@@ -137,15 +139,15 @@ function Get-DriveBlocker($Disk, $Partition, [switch]$Windows) {
     $drive = if ($letter) { "Drive $letter`:" } else { 'This partition' }
     if ($Partition.GptType -eq $RecoveryType) { return "$drive is Windows' recovery partition." }
     if ($Partition.IsSystem -or $Partition.IsBoot -or $Partition.GptType -ne $BasicDataType) { return "$drive is a system partition." }
-    $volume = try { $Partition | Get-Volume -ErrorAction SilentlyContinue } catch { $null }
+    $vol = if ($PSBoundParameters.ContainsKey('Volume')) { $Volume } else { try { $Partition | Get-Volume -ErrorAction SilentlyContinue } catch { $null } }
     # Windows can't see inside a locked BitLocker drive, so it shows as having no file system.
-    if ($volume.FileSystemType -ne 'NTFS' -and (Get-PartitionSignature $Partition) -eq 'bitlocker') {
+    if ($vol.FileSystemType -ne 'NTFS' -and (Get-PartitionSignature $Partition) -eq 'bitlocker') {
         return "$drive is locked with BitLocker. Unlock it in File Explorer, then open hop again."
     }
     if (-not $letter) { return "$drive has no drive letter." }
     if (Test-BitLockerChanging $letter) { return "$drive is being encrypted or decrypted by BitLocker. Wait for that to finish." }
-    if ($volume.FileSystemType -ne 'NTFS') { return "$drive uses $(if ($volume.FileSystemType) { $volume.FileSystemType } else { 'an unknown format' }). Windows can only shrink NTFS drives." }
-    if ($volume.HealthStatus -in @('Warning', 'Unhealthy')) { return "Windows reports a problem with drive $letter`:. Run chkdsk $letter`: /f in an administrator terminal, then open hop again." }
+    if ($vol.FileSystemType -ne 'NTFS') { return "$drive uses $(if ($vol.FileSystemType) { $vol.FileSystemType } else { 'an unknown format' }). Windows can only shrink NTFS drives." }
+    if ($vol.HealthStatus -in @('Warning', 'Unhealthy')) { return "Windows reports a problem with drive $letter`:. Run chkdsk $letter`: /f in an administrator terminal, then open hop again." }
     if (Test-HoldsWindows $letter) { return "$drive has another copy of Windows on it." }
     if (Test-Path -LiteralPath "$letter`:\Recovery\WindowsRE\winre.wim") { return "$drive holds Windows' recovery files." }
 }
@@ -198,7 +200,9 @@ function Get-DriveTargets {
             if (-not $isWindows -and ($partition.GptType -ne $BasicDataType -or $partition.IsHidden)) { continue }
             if (-not $letter -and (Get-PartitionSignature $partition) -ne 'bitlocker') { continue }
 
-            $blocker = if ($isWindows) { Get-DriveBlocker $disk $partition -Windows } else { Get-DriveBlocker $disk $partition }
+            $blocker = if ($isWindows) { Get-DriveBlocker $disk $partition -Windows -Volume $volume }
+                elseif ($diskBlocker) { $diskBlocker }
+                else { Get-DriveBlocker $disk $partition -DiskChecked -Volume $volume }
             $id = if ($isWindows) { '' } else { "volume:$($disk.Guid):$([int64]$partition.Offset)" }
             $title = if ($letter) { "Drive $letter`:" } else { 'Locked drive' }
             $row = New-DriveRow $id 'volume' $disk $letter $title $blocker $onWindowsDisk
@@ -209,7 +213,7 @@ function Get-DriveTargets {
             }
             if (-not $blocker) {
                 $usable[[int64]$partition.Offset] = $true
-                $tail = Get-TailFree $partition
+                $tail = Get-TailFree $partition $partitions $disk
                 $row.TailFreeGB = [int][math]::Floor($tail / 1GB)
                 $reserve = if ($isWindows) { $WindowsReserve } else { $DataReserve }
                 # The reserve is about what's inside the drive, not the free space after it.

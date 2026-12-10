@@ -179,13 +179,20 @@ function Get-StartupInfo {
     # Only for a new install: what stops an install must not stop someone undoing one.
     if ($status -eq 'none') { Test-System }
     $state = Read-State
+    $roomPhase = Get-RoomPhase
+    $roomState = Read-RoomState
+    $shrinkPhase = try { Get-ShrinkPhase } catch { Write-Log "Could not check the shrink's record: $($_.Exception.Message)"; $null }
     # C: can't always be measured, for example when it isn't NTFS and hop is here for another drive. Windows can
     # also take minutes to say how far it shrinks, so hop doesn't wait for that here: C: shows its estimate, and
-    # choosing it waits for the same answer, which goes on being worked out meanwhile.
-    $space = try { Get-SpaceInfo '' $StartupSizeWaitSeconds -Join } catch {
-        if ("$($_.Exception.Data['ErrorId'])" -eq 'hop.SizePending') { Write-Log "Windows is still working out how far C: shrinks, so it shows its estimate for now." }
-        else { Write-Log "Could not measure C:: $($_.Exception.Message)" }
-        $null
+    # choosing it waits for the same answer, which goes on being worked out meanwhile. Skip it altogether when
+    # hop is opening straight to Restart, Undo, Clean up or finishing Make room / shrink.
+    $measureC = $status -eq 'none' -and $roomPhase -ne 'continue' -and $shrinkPhase -notin @('done', 'waiting')
+    $space = if ($measureC) {
+        try { Get-SpaceInfo '' $StartupSizeWaitSeconds -Join } catch {
+            if ("$($_.Exception.Data['ErrorId'])" -eq 'hop.SizePending') { Write-Log "Windows is still working out how far C: shrinks, so it shows its estimate for now." }
+            else { Write-Log "Could not measure C:: $($_.Exception.Message)" }
+            $null
+        }
     }
     $volume = Get-Volume -DriveLetter $env:SystemDrive.TrimEnd(':')
     $disk = if ($space) { Get-Disk -Number $space.Partition.DiskNumber }
@@ -219,11 +226,11 @@ function Get-StartupInfo {
             ShrinkBlocker = $blocker
             BlockerKind = Get-BlockerKind $blocker
         }
-        RoomPhase = Get-RoomPhase
+        RoomPhase = $roomPhase
         RoomAside = $(try { Get-RoomAside } catch { Write-Log "Could not check what Make room set aside: $($_.Exception.Message)" })
-        RoomWantedGB = [int](Read-RoomState).WantedLinuxGB
+        RoomWantedGB = [int]$roomState.WantedLinuxGB
         RoomNotice = $(try { Get-RoomNotice } catch { Write-Log "Could not check Make room's record: $($_.Exception.Message)" })
-        ShrinkPhase = $(try { Get-ShrinkPhase } catch { Write-Log "Could not check the shrink's record: $($_.Exception.Message)" })
+        ShrinkPhase = $shrinkPhase
         ShrinkWantedGB = [int](Read-ShrinkState).WantedLinuxGB
         ShrinkReady = [bool](Test-ShrinkAvailable)
         RoomTriedLetter = $(try { Get-RoomTriedLetter } catch { $null })
@@ -237,7 +244,7 @@ function Get-StartupInfo {
         BootKey   = Get-BootMenuKey
         Drives    = $drives
         DownloadDrives = @(try { Get-DownloadDrives } catch { Write-Log "Could not list the drives for the download: $($_.Exception.Message)" })
-        RoomLetter = (Read-RoomState).Drive -replace ':', ''
+        RoomLetter = $roomState.Drive -replace ':', ''
         StateLetter = $stateLetter
         StateDiskMissing = $state -and $null -eq $stateDisk
     }

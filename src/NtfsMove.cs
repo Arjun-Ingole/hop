@@ -170,6 +170,13 @@ namespace Hop
                     long cluster = first + i;
                     if (cluster < from) continue;
                     if (cluster >= before) { lcn = before; break; }
+                    if ((i & 7) == 0 && cluster + 8 <= before && i + 8 <= available && output[16 + (i >> 3)] == 0xFF)
+                    {
+                        if (runLength > length) { start = runStart; length = runLength; }
+                        runStart = -1; runLength = 0;
+                        i += 7;
+                        continue;
+                    }
                     if ((output[16 + i / 8] & (1 << (int)(i % 8))) == 0)
                     {
                         if (runStart < 0) { runStart = cluster; runLength = 0; }
