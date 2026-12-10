@@ -28,7 +28,7 @@ jobs:
         # Windows makes 100 MB on most PCs, some makers 260 MB. Both installers ask for more.
         esp: [100, 200]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Get ready to run a VM
         run: |
@@ -70,7 +70,7 @@ jobs:
         if: always() && steps.install.outcome == 'success'
         run: sudo python3 tools/vm/calamares/calamaresvm.py check --stage renumbered
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: calamares-${{ matrix.distro }}-esp${{ matrix.esp }}
