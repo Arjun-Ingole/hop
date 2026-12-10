@@ -204,6 +204,7 @@ namespace Hop
         public void ResetProgress()
         {
             Sync["Gate"] = new CancelGate();
+            Sync["ChildProcess"] = null;
             Sync["ChildPid"] = null;
             Sync["Status"] = "";
             Sync["Percent"] = -1;
