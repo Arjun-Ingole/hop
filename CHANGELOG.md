@@ -4,23 +4,29 @@
 
 ### Changed
 
-- hop's shrink tool can see the eMMC storage of older Atom and Celeron laptops, and shows how far it has got while it shrinks. This comes with the next shrink image, shrink-2: 0.3.5 still uses shrink-1, which was tested end to end.
-- Opening hop to Restart, Undo, Clean up or finish Make room no longer waits for Windows to measure C:. Listing drives no longer re-checks the same disk for each partition, scanning startup entries reads firmware once instead of twice, and checking copied small files uses less memory.
-- Windows DLLs and system tools are loaded only from System32, download error output no longer uses a file in the user's temp folder, download URLs are restricted to HTTPS, and bug reports also hide shortened Microsoft-account profile folder names, download tokens and proxy credentials.
+- hop's shrink tool can see the eMMC storage of older Atom and Celeron laptops, and shows how far it has got while it shrinks. This comes with the next shrink image, shrink-2: 0.3.6 still uses shrink-1, which was tested end to end.
+
+## 0.3.6 - 2026-12-10
 
 ### Fixed
 
-- The low-memory warning no longer recommends Lubuntu (which is refused) and recommends Xubuntu and Linux Mint Xfce instead. The custom-ISO error and file picker no longer say non-Ubuntu ISOs must keep their original file names.
-- Choosing your own renamed Ultramarine ISO now recognises it from its boot menu.
-- Switching drives while Windows is still measuring C: no longer holds up Make room, deleting restore points or copying a bug report.
-- On non-English Windows, downloads now still fall back to TLS 1.2 when the default TLS handshake fails.
-- If Windows refuses to restart into hop's shrink tool, hop now clears the one-time startup entry so it doesn't run on an unrelated later restart.
-- Make room no longer aborts if clearing the change journal writes an error message, and shows its notice straight away if restoring settings gave up on startup.
-- Firmware boot entries split across multiple file-path nodes, oversized firmware variables, duplicate `BootOrder` entries, and truncated 64-bit EFI headers are handled without failing.
+- **Make room stopped before its restart on some PCs** (issue #24). Windows refused to set up the task that opens hop again when it was given the account's ID, as can happen with a Microsoft account, with `(15,8):UserId:` in the message. hop now tries the account's name when that happens, and says what Windows answered both times if neither works. Thanks to Rafet (#29).
+- If the PC doesn't restart into hop's shrink tool, **Restart now** and **Don't shrink** no longer wait behind Windows measuring C:, which could take minutes.
+- If Windows can't restart into the shrink tool, hop takes away the one-time startup entry, so it doesn't run at some later restart.
+- The low-memory warning no longer suggests Lubuntu, which isn't offered. It suggests Xubuntu and Linux Mint Xfce.
+- Your own ISO's error message no longer says it has to keep the name its project gave it, and the file picker no longer asks for an Ubuntu-based ISO. A renamed Ultramarine ISO is recognised by what's on it.
+- On Windows in a language other than English, a download that fails over the newest TLS now falls back on TLS 1.2, as it does in English.
+- Make room no longer stops when clearing the change journal prints a warning, and shows its notice straight away if putting settings back gave up when Windows started.
+- Startup entries split into several paths, large firmware variables, a start order that lists an entry twice, and cut-off 64-bit startup files are read correctly instead of stopping hop. A firmware variable hop can't read is never taken to be free.
+- Disk reads that come back empty or short are treated as unreadable, never as an empty partition.
 
-### Fixed
+### Changed
 
-- Make room can restart on PCs where Windows refuses to set up its sign-in task by account ID, as can happen with a Microsoft account (issue #24). hop tries the account name when that happens.
+- **Opening hop is quicker when it's finishing something.** Opening to Restart, Undo, Clean up or the end of Make room no longer waits for Windows to measure C:. Listing drives no longer checks the same disk again for each partition, startup entries are read from the firmware once instead of twice, and checking the installer's copy uses less memory.
+- **Safer as administrator.** hop only loads Windows' own DLLs from System32, never from the folder it was opened from, such as Downloads, and runs Windows' tools, such as `bcdedit` and `diskpart`, by their full path. Downloads only use HTTPS, curl's messages no longer go through a file in your temp folder, and stopping a download can only stop hop's own curl.
+- hop checks who can change `C:\ProgramData\hop` before it trusts it, and resets it if anyone but administrators and Windows can.
+- Removing another Linux's startup files only ever removes one folder directly under `\EFI`, never hop's own, and hop refuses to remove the partition Windows starts from.
+- The bug report also hides a shortened Microsoft-account folder name, download tokens and proxy passwords.
 
 ## 0.3.5 - 2026-11-28
 
