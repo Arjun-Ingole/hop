@@ -2984,11 +2984,14 @@ Describe 'Registering the task that opens hop after a restart' {
     }
     BeforeEach {
         Mock Get-RoomTaskIdentity { [pscustomobject]@{ User = @{ Value = $roomUserSid }; Name = $roomUserName } }
-        Mock New-ScheduledTaskSettingsSet { [pscustomobject]@{} }
-        Mock New-ScheduledTaskAction { [pscustomobject]@{ Execute = $Execute; Arguments = $Argument } }
-        Mock New-ScheduledTaskTrigger { [pscustomobject]@{ UserId = $User; Delay = ''; Repetition = $null } }
-        Mock New-ScheduledTaskPrincipal { [pscustomobject]@{ UserId = $UserId; LogonType = $LogonType; RunLevel = $RunLevel } }
-        Mock Register-ScheduledTask { } -RemoveParameterType @('Settings', 'Action', 'Trigger', 'Principal')
+        # On Windows the real New-ScheduledTask* cmdlets only build objects, and Register-ScheduledTask takes nothing else.
+        if ([Environment]::OSVersion.Platform -ne 'Win32NT') {
+            Mock New-ScheduledTaskSettingsSet { [pscustomobject]@{} }
+            Mock New-ScheduledTaskAction { [pscustomobject]@{ Execute = $Execute; Arguments = $Argument } }
+            Mock New-ScheduledTaskTrigger { [pscustomobject]@{ UserId = $User; Delay = ''; Repetition = $null } }
+            Mock New-ScheduledTaskPrincipal { [pscustomobject]@{ UserId = $UserId; LogonType = $LogonType; RunLevel = $RunLevel } }
+        }
+        Mock Register-ScheduledTask { }
     }
     It 'registers the logon task once with the account SID when Windows accepts it' {
         Set-RoomTasks $exe
