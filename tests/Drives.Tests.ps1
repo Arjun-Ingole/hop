@@ -865,7 +865,7 @@ Describe 'Get-SupportedSize' {
             $query = [powershell]::Create()
             $query.Runspace = $runspace
             [void]$query.AddScript("Start-Sleep -Milliseconds $([int]($Seconds * 1000)); [pscustomobject]@{ SizeMin = [int64]$SizeMin; SizeMax = [int64]500GB; Finished = [DateTime]::UtcNow }")
-            [pscustomobject]@{ Query = $query; Runspace = $runspace; Running = $query.BeginInvoke(); Started = Get-Date; Stopped = $false }
+            [pscustomobject]@{ Query = $query; Runspace = $runspace; Running = $query.BeginInvoke(); Started = [DateTime]::UtcNow; Stopped = $false }
         }
     }
     BeforeEach {

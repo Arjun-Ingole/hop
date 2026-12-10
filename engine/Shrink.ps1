@@ -350,9 +350,13 @@ function Restart-IntoShrink {
     if (Test-RestartPending) { throw 'Windows is waiting to restart for an update. Call off the shrink, let the update finish, then try again.' }
     if (Test-OnBattery) { throw 'Plug in the charger first. Losing power while the drive shrinks could damage it.' }
     if ((Test-BitLockerChanging $state.Drive.TrimEnd(':'))) { throw "Drive $($state.Drive) is being encrypted, and Linux can't shrink an encrypted drive. Call off the shrink." }
-    [Hop.Firmware]::SetBootNext([int]$state.BootNumber)
+    Set-BootOnce ([int]$state.BootNumber)
     $Sync.RoomRestarting = $true
-    try { Invoke-Shutdown '/r', '/t', '0' } catch { $Sync.RoomRestarting = $false; throw }
+    try { Invoke-Shutdown '/r', '/t', '0' } catch {
+        $Sync.RoomRestarting = $false
+        try { Clear-BootOnce } catch { Write-Log "Could not forget the one-time start: $($_.Exception.Message)" }
+        throw
+    }
 }
 
 # Windows' own disk check, online, of a drive the tool shrank. It found nothing in testing, but it's Windows' view that

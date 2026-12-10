@@ -71,13 +71,13 @@ function Read-Iso([string]$Path, $Distro, $Hold = $null) {
     } else {
         # The boot loader finds the installer partition by this file.
         if (-not (Test-Path -LiteralPath (Join-Path $root '.disk\info'))) {
-            throw 'This ISO is not an Ubuntu-style live system. hop can use your own ISO of an Ubuntu-based system, or of Omarchy, Arch, CachyOS, Fedora, Ultramarine or Debian if it keeps the name its project gave it. Otherwise pick the system from the list.'
+            throw 'This ISO is not an Ubuntu-style live system. hop can use your own ISO of an Ubuntu-based system, or of Omarchy, Arch, CachyOS, Fedora, Ultramarine or Debian. Otherwise pick the system from the list.'
         }
         $live = Get-ChildItem -LiteralPath $root -Directory -Force | Where-Object {
             $_.Name -like 'casper*' -and (Get-ChildItem -LiteralPath $_.FullName -Filter '*.squashfs' -Force)
         }
         if (-not $live) {
-            throw 'This ISO is not an Ubuntu-style live system. hop can use your own ISO of an Ubuntu-based system, or of Omarchy, Arch, CachyOS, Fedora, Ultramarine or Debian if it keeps the name its project gave it. Otherwise pick the system from the list.'
+            throw 'This ISO is not an Ubuntu-style live system. hop can use your own ISO of an Ubuntu-based system, or of Omarchy, Arch, CachyOS, Fedora, Ultramarine or Debian. Otherwise pick the system from the list.'
         }
     }
     if (-not (Test-BootConfigKnown $Distro $root)) {
@@ -158,8 +158,8 @@ function Find-IsoDistroId([string]$Root, [string]$VolumeLabel = '') {
         }
     } elseif (Test-Path -LiteralPath (Join-Path $Root 'LiveOS\squashfs.img')) {
         # Dracut's systems name their live image in the boot menu, as root=live:LABEL=.
-        $menu = "$(& $read 'EFI\BOOT\grub.cfg')$(& $read 'boot\grub2\grub.cfg')"
-        if ($menu -match 'LABEL=Fedora-WS-Live') { $id = 'fedora' } elseif ($menu -match 'LABEL=Ultramarine') { $id = 'ultramarine' }
+        $menu = "$(& $read 'EFI\BOOT\grub.cfg')$(& $read 'boot\grub2\grub.cfg')$(& $read 'boot\grub\grub.cfg')"
+        if ($menu -match 'LABEL=Fedora-WS-Live') { $id = 'fedora' } elseif ($menu -match 'LABEL=(?:Ultramarine|UM-\w+-Live)') { $id = 'ultramarine' }
     } elseif (Test-Path -LiteralPath (Join-Path $Root 'arch\x86_64\airootfs.sfs')) {
         # Omarchy 4.5 has its root image. Omarchy 4.0 and CachyOS are known by the name their ISOs give themselves.
         if (Test-Path -LiteralPath (Join-Path $Root $OmarchyRootImage)) { $id = 'omarchy' }

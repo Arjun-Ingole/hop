@@ -322,6 +322,21 @@ Describe 'Windows checking a drive the tool shrank' {
     }
 }
 
+Describe 'Restarting into the shrink tool' {
+    It 'forgets BootNext when Windows refuses the restart' {
+        Mock Read-ShrinkState { [pscustomobject]@{ Drive = 'C:'; BootNumber = 7 } }
+        Mock Test-RestartPending { $false }
+        Mock Test-OnBattery { $false }
+        Mock Test-BitLockerChanging { $false }
+        Mock Set-BootOnce { }
+        Mock Invoke-Shutdown { throw 'no restart' }
+        Mock Clear-BootOnce { }
+        { Restart-IntoShrink } | Should -Throw 'no restart'
+        Should -Invoke Clear-BootOnce -Times 1
+        $Sync.RoomRestarting | Should -BeFalse
+    }
+}
+
 Describe 'A drive Windows wants to check first' {
     It 'counts only the free space after it, instead of failing' {
         Mock Resolve-Target { [pscustomobject]@{ Kind = 'volume'; IsWindows = $true; Partition = [pscustomobject]@{ DiskNumber = 0; PartitionNumber = 3; Offset = [int64]1GB; Size = [int64]90GB } } }

@@ -10,13 +10,15 @@ function Test-SecureBoot {
 function Get-EfiSignature([string]$Path) {
     $bytes = [IO.File]::ReadAllBytes($Path)
     if ($bytes.Length -lt 64 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) { return '' }
-    $header = [BitConverter]::ToInt32($bytes, 0x3C) + 24
-    if ($header -lt 24 -or $header + 144 -gt $bytes.Length) { return '' }
+    [int64]$pe = [BitConverter]::ToInt32($bytes, 0x3C)
+    [int64]$header = $pe + 24
+    if ($pe -lt 0 -or $header + 2 -gt $bytes.Length) { return '' }
     # The certificate table is the fifth data directory, which starts later in 64-bit programs.
-    $directories = $header + $(if ([BitConverter]::ToUInt16($bytes, $header) -eq 0x20B) { 112 } else { 96 })
-    [int64]$offset = [BitConverter]::ToUInt32($bytes, $directories + 32)
-    [int64]$size = [BitConverter]::ToUInt32($bytes, $directories + 36)
-    if (-not $size -or $offset + $size -gt $bytes.Length) { return '' }
+    [int64]$directories = $header + $(if ([BitConverter]::ToUInt16($bytes, [int]$header) -eq 0x20B) { 112 } else { 96 })
+    if ($directories + 40 -gt $bytes.Length) { return '' }
+    [int64]$offset = [BitConverter]::ToUInt32($bytes, [int]($directories + 32))
+    [int64]$size = [BitConverter]::ToUInt32($bytes, [int]($directories + 36))
+    if ($size -le 0 -or $offset -lt 0 -or $offset + $size -gt $bytes.Length) { return '' }
     [Text.Encoding]::GetEncoding(28591).GetString($bytes, [int]$offset, [int]$size)
 }
 

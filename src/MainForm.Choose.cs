@@ -783,7 +783,7 @@ namespace Hop
 
         void ChooseIso()
         {
-            using (var dialog = new OpenFileDialog { Filter = "ISO files (*.iso)|*.iso", Title = "Choose an Ubuntu-based ISO file" })
+            using (var dialog = new OpenFileDialog { Filter = "ISO files (*.iso)|*.iso", Title = "Choose a Linux ISO file" })
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 isoPath = dialog.FileName;

@@ -70,7 +70,7 @@ function Get-Warnings([string]$Target) {
     }
     $memory = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
     if ($memory -and $memory -lt 4GB) {
-        '**This PC has under 4 GB of memory.** The Linux installer may run slowly or fail. Lubuntu and Xubuntu need the least.'
+        '**This PC has under 4 GB of memory.** The Linux installer may run slowly or fail. Xubuntu and Linux Mint Xfce need the least.'
     }
     # Last, because it's only shown once, and a failure above would lose it.
     Get-RoomGaveUpWarning

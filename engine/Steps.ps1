@@ -125,8 +125,10 @@ function Get-Steps($Distro, [int]$LinuxGB, $Place) {
     if ($Place.FullDisk) { return Get-FullDiskSteps $Distro $Place }
     $otherDisk = $Place.OnWindowsDisk -eq $false
     $own = if ($otherDisk -and $Distro.SecondDisk) { $Distro.SecondDisk } else { $Distro }
+    $diskText = "$($Place.DiskName) ($($Place.DiskGB) GB)"
     if ($Distro.Steps) {
-        $steps = @($own.Steps | ForEach-Object { $_ -replace '\{GB\}', $LinuxGB -replace '\{ROOTMB\}', [int64][math]::Floor(([int64]$LinuxGB - 1) * 1GB / 1000000) -replace '\{DISK\}', "$($Place.DiskName) ($($Place.DiskGB) GB)" })
+        $rootMB = [string][int64][math]::Floor(([int64]$LinuxGB - 1) * 1GB / 1000000)
+        $steps = @($own.Steps | ForEach-Object { $_.Replace('{GB}', [string]$LinuxGB).Replace('{ROOTMB}', $rootMB).Replace('{DISK}', $diskText) })
     } elseif ($Distro.Strategy -eq 'prepared') {
         $steps = @(
             "Pick your language and keyboard, then choose **$($Distro.Mode)**."
@@ -148,11 +150,14 @@ function Get-Steps($Distro, [int]$LinuxGB, $Place) {
         if ($Distro.ManualExtra) { $steps += $Distro.ManualExtra }
         $steps += "Don't choose **Erase disk**. The installer is running from this drive."
     }
-    $steps = @($steps | ForEach-Object { $_ -replace '\{ESP\}', (Get-EspWords $Place) })
+    if (@($steps | Where-Object { $_.Contains('{ESP}') }).Count) {
+        $espWords = Get-EspWords $Place
+        $steps = @($steps | ForEach-Object { $_.Replace('{ESP}', $espWords) })
+    }
     $notes = @('If the PC starts Windows again or shows a security error, turn off Secure Boot in the BIOS, then open hop and restart again.')
     # Every name in the steps is the installer's English one, and the first step asks for a language.
     $notes += 'The names here are the installer''s English ones. Keep the installer in English to follow them, and change the language in Linux afterwards.'
-    if ($own.Notes) { $notes += @($own.Notes | ForEach-Object { $_ -replace '\{DISK\}', "$($Place.DiskName) ($($Place.DiskGB) GB)" }) }
+    if ($own.Notes) { $notes += @($own.Notes | ForEach-Object { $_.Replace('{DISK}', $diskText) }) }
     if ($otherDisk) { $notes += 'If it stops at a **grub>** prompt, turn off **Fast Boot** in the BIOS, because it can hide a second drive. Hold the power button to get back to Windows.' }
     [pscustomobject]@{ Steps = $steps; Notes = $notes }
 }
