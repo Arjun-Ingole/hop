@@ -2996,6 +2996,26 @@ Describe 'Remove-PersonalNames, for someone who typed an administrator''s passwo
         $text | Should -Not -BeLike '*Contoso*'
         $text | Should -BeLike '*OneDrive - <hidden>*'
     }
+    It 'takes out a shortened profile folder, download tokens and proxy credentials' {
+        Mock Get-CimInstance { [pscustomobject]@{ UserName = 'MicrosoftAccount\alice.smith@example.com' } } -ParameterFilter { $ClassName -eq 'Win32_ComputerSystem' }
+        $text = Remove-PersonalNames 'C:\Users\alice\Downloads\os.iso https://dl.elementaryos.org/a.iso?token=secret https://bob:pw@proxy.local:8080 C:\Users\Public\a.iso'
+        $text | Should -Not -BeLike '*alice*'
+        $text | Should -Not -BeLike '*secret*'
+        $text | Should -Not -BeLike '*bob:pw*'
+        $text | Should -BeLike '*C:\Users\Public\a.iso*'
+    }
+}
+
+Describe 'Get-EspFolderName' {
+    It 'reads the folder under EFI with or without a leading backslash' {
+        Get-EspFolderName '\EFI\ubuntu\shimx64.efi' | Should -Be 'ubuntu'
+        Get-EspFolderName 'EFI\fedora\shimx64.efi' | Should -Be 'fedora'
+    }
+    It 'rejects paths outside EFI or with traversal segments' -ForEach @(
+        @{ path = '\EFI\..\Microsoft\Boot\bootmgfw.efi' }, @{ path = '\EFI\.\grubx64.efi' }, @{ path = '\other\ubuntu\grubx64.efi' }, @{ path = '\grubx64.efi' }
+    ) {
+        Get-EspFolderName $path | Should -BeNullOrEmpty
+    }
 }
 
 Describe 'Steps that outlast the restart' {

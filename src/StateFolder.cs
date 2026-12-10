@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -53,7 +54,7 @@ namespace Hop
                     continue;
                 }
                 // Once it's protected nobody else can have put anything there, whoever owns what hop wrote.
-                if (Directory.GetAccessControl(folder, AccessControlSections.Access).AreAccessRulesProtected) return moved.ToArray();
+                if (HasProtectedRights(folder)) return moved.ToArray();
                 // Before as well as after: setting the rights walks what's inside, which shouldn't go through a link.
                 Sweep(folder, folder, moved);
                 Directory.SetAccessControl(folder, RestartCopy.ProtectedRights());
@@ -86,6 +87,25 @@ namespace Hop
             }
         }
 
+        const FileSystemRights WriteRights =
+            FileSystemRights.WriteData | FileSystemRights.AppendData |
+            FileSystemRights.WriteAttributes | FileSystemRights.WriteExtendedAttributes |
+            FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles |
+            FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
+
+        static bool HasProtectedRights(string folder)
+        {
+            var access = Directory.GetAccessControl(folder, AccessControlSections.Access);
+            if (!access.AreAccessRulesProtected) return false;
+            foreach (FileSystemAccessRule rule in access.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+            {
+                if (rule.AccessControlType != AccessControlType.Allow) continue;
+                if ((rule.FileSystemRights & WriteRights) == 0) continue;
+                if (!IsTrustedOwner(rule.IdentityReference as SecurityIdentifier)) return false;
+            }
+            return true;
+        }
+
         static bool IsTrustedOwner(SecurityIdentifier owner)
         {
             return owner != null && (owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) || owner.IsWellKnown(WellKnownSidType.LocalSystemSid));
@@ -114,7 +134,10 @@ namespace Hop
             {
                 string logs = Path.Combine(folder, "logs");
                 Directory.CreateDirectory(logs);
-                File.AppendAllText(Path.Combine(logs, $"hop-{DateTime.Now:yyyy-MM-dd}.log"), $"{DateTime.Now:HH:mm:ss}  {line}{Environment.NewLine}");
+                var now = DateTime.Now;
+                string day = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                string time = now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+                File.AppendAllText(Path.Combine(logs, $"hop-{day}.log"), $"{time}  {line}{Environment.NewLine}");
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
         }
