@@ -159,7 +159,14 @@ namespace Hop
     {
         readonly Runspace runspace;
         readonly object gate = new object();
-        volatile PowerShell running;
+        volatile ActiveCall running;
+
+        sealed class ActiveCall
+        {
+            public readonly PowerShell Ps;
+            public readonly string Command;
+            public ActiveCall(PowerShell ps, string command) { Ps = ps; Command = command; }
+        }
 
         public readonly Hashtable Sync = Hashtable.Synchronized(new Hashtable());
         public readonly ArrayList Log = ArrayList.Synchronized(new ArrayList());
@@ -235,8 +242,7 @@ namespace Hop
                     ps.Runspace = runspace;
                     ps.AddCommand(command);
                     if (parameters != null) ps.AddParameters(parameters);
-                    runningCommand = command;
-                    running = ps;
+                    running = new ActiveCall(ps, command);
                     try
                     {
                         var items = new Collection(ps.Invoke());
@@ -522,19 +528,28 @@ namespace Hop
         public bool TryCancel() => ((CancelGate)Sync["Gate"]).TryCancel();
 
         /// <summary>Stops the running command; its task then fails with PipelineStoppedException.</summary>
-        public void Stop() => running?.BeginStop(null, null);
-
-        volatile string runningCommand;
+        public void Stop()
+        {
+            var call = running;
+            if (call == null) return;
+            try { call.Ps.BeginStop(null, null); } catch (ObjectDisposedException) { }
+        }
 
         /// <summary>Stops the running command only if it's this one, which only reads, so stopping it loses nothing.</summary>
         public void StopIfRunning(string command)
         {
-            var ps = running;
-            if (ps != null && runningCommand == command) ps.BeginStop(null, null);
+            var call = running;
+            if (call == null || call.Command != command) return;
+            try { call.Ps.BeginStop(null, null); } catch (ObjectDisposedException) { }
         }
 
         /// <summary>The same, and returns once it has stopped, so that the engine can be used again.</summary>
-        public void StopAndWait() => running?.Stop();
+        public void StopAndWait()
+        {
+            var call = running;
+            if (call == null) return;
+            try { call.Ps.Stop(); } catch (ObjectDisposedException) { }
+        }
 
         // PowerShell converts null to "" for a string, which would read as a real value in the sentences.
         static T Get<T>(PSObject o, string name)

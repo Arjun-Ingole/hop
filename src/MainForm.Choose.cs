@@ -16,7 +16,14 @@ namespace Hop
         const int StuckWorthExplainingGB = 20;
         const int RoomRestartWaitSeconds = 60;
 
-        const string WindowsLetter = "C";
+        static string WindowsLetter
+        {
+            get
+            {
+                string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                return !string.IsNullOrEmpty(windows) ? windows.Substring(0, 1) : "C";
+            }
+        }
 
         string roomLetter;  // Make room has run on this drive, and its settings go back on when hop closes
 
@@ -250,7 +257,7 @@ namespace Hop
             bool needRoom = roomCanHelp && linuxGB > MaxLinuxGB && !systemStops;
 
             // The drive has the room, but Windows can't release it. Deleting files wouldn't help.
-            bool stuck = usable && !enoughSpace && !target.IsFreeSpace && MaxLinuxGB + target.StuckGB >= MinLinuxGB;
+            bool stuck = usable && !enoughSpace && !target.IsFreeSpace && LinuxGBFrom(target, target.StuckGB) >= MinLinuxGB;
             var better = enoughSpace ? null : BetterDrive;
             // What Make room was for, once it's done: all of it, or what Windows still keeps.
             int wanted = RoomMadeHere || AsideHere ? Math.Max(roomWantedGB, startup.RoomAsideWantedGB) : 0;
@@ -523,7 +530,11 @@ namespace Hop
         {
             int held = HoldScreen();
             InstallSteps plan;
-            try { plan = await engine.GetMakeRoomStepsAsync(target.Letter, target.BlockerKind); }
+            try
+            {
+                await StopBackgroundMeasureAsync();
+                plan = await engine.GetMakeRoomStepsAsync(target.Letter, target.BlockerKind);
+            }
             catch (Exception ex)
             {
                 if (ReleaseScreen(held)) ShowBlocked(Describe(ex));
@@ -630,7 +641,11 @@ namespace Hop
         {
             int held = HoldScreen();
             InstallSteps plan;
-            try { plan = await engine.GetOfflineShrinkStepsAsync(target.Letter, ShrinkWantedBytes, ShrinkKeepFreeBytes); }
+            try
+            {
+                await StopBackgroundMeasureAsync();
+                plan = await engine.GetOfflineShrinkStepsAsync(target.Letter, ShrinkWantedBytes, ShrinkKeepFreeBytes);
+            }
             catch (Exception ex)
             {
                 if (ReleaseScreen(held)) ShowCouldntMakeRoom(ex);
@@ -723,10 +738,11 @@ namespace Hop
         }
 
         Task DeleteRestorePointsAsync() => WorkThenChooseAsync(new[] { new[] { Run.Gray("Making"), Run.Black("room") } },
-            () =>
+            async () =>
             {
+                await StopBackgroundMeasureAsync();
                 roomWantedGB = linuxGB;
-                return engine.ClearRestorePointsAsync(target.Letter, linuxGB, RoomWantedBytes, RoomKeepFreeBytes);
+                await engine.ClearRestorePointsAsync(target.Letter, linuxGB, RoomWantedBytes, RoomKeepFreeBytes);
             }, ShowCouldntMakeRoom);
 
         void ConfigureDrive(DriveMode mode, Distro system)

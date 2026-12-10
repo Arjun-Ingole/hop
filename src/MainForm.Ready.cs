@@ -207,7 +207,11 @@ namespace Hop
             footerLink.Set("Copying…", false, Tertiary, false);
             onLink = null;
             string report;
-            try { report = await engine.GetReportAsync(); }
+            try
+            {
+                await StopBackgroundMeasureAsync();
+                report = await engine.GetReportAsync();
+            }
             catch (Exception ex) { report = Describe(ex); }
             try
             {

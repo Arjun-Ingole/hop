@@ -43,7 +43,9 @@ namespace Hop
                 else if (startup.RoomPhase == "restore")
                 {
                     reading = false;
+                    SetShutdownBlock(true);
                     await engine.RestoreRoomSettingsAsync();
+                    startup = await engine.GetStartupInfoAsync();
                 }
                 if (startup.RoomNotice != null)
                 {
