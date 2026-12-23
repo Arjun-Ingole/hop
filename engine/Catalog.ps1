@@ -9,7 +9,7 @@ function New-Entry([string]$Id, [string]$Name, [string]$Note, [string]$Source, [
         Id = $Id; Name = $Name; Version = $null; Note = $Note; Source = $Source; Color = $Color; Logo = $Logo
         Strategy = 'freespace'; SecureBootOff = $false; Kind = $null; Base = $null; Prefix = $null; Edition = $null
         Mode = $null; Alongside = $null; Manual = $null; ManualExtra = $null; Steps = $null
-        Live = $null; LiveFiles = $null; NoBitLocker = $false; MinGB = 0; Notes = $null; BootConfigs = $null; BootEdits = $null; GrubDir = $null; EspShell = $null; EspLinuxMB = 0; FullDisk = $null; SecondDisk = $null; Refused = $null
+        Live = $null; LiveFiles = $null; NoBitLocker = $false; MinGB = 0; Notes = $null; BootConfigs = $null; BootEdits = $null; GrubDir = $null; EspGrub = $null; EspShell = $null; EspLinuxMB = 0; FullDisk = $null; SecondDisk = $null; Refused = $null
     }
     foreach ($key in $More.Keys) { $entry[$key] = $More[$key] }
     [pscustomobject]$entry
@@ -176,6 +176,9 @@ function Get-FullDiskBoot([string]$Family) {
 # BootConfigs and BootEdits: which copied boot files to change, and how (regex = replacement). The first
 #   edit is the one hop can't do without. See Update-BootConfig.
 # GrubDir: where its menu is, when GRUB should find the installer partition by label and not /.disk/info.
+# EspGrub: the GRUB config its boot loader reads at a fixed path on the EFI partition, when that
+#   isn't \EFI\hop\grub.cfg. hop points that file at the installer partition, and keeps whatever
+#   was there as \EFI\hop\esp-grub.bak.
 # EspShell: the ISO's EFI Shell, for a boot loader that can't leave its own partition. See Get-EspShellScript.
 # EspLinuxMB: what its installer adds to the EFI partition, if it doesn't notice running out. Anaconda uses 21 MB, and archinstall's GRUB 16 MB,
 #   Debian's about 5 MB and CachyOS's 168 KB, each also replacing \EFI\Boot\bootx64.efi: see docs/TESTING.md.
@@ -347,7 +350,20 @@ function Get-Catalog {
         New-MintEdition 'mate' 'Linux Mint MATE' 'Traditional'
         New-UbuntuFlavor 'edubuntu' 'Edubuntu' 'For students' '#A30B00' @{ FullDisk = (Get-FullDiskBoot 'casper') + @{ IsoGB = 7.5; Steps = $UbuntuErase } }
         New-UbuntuFlavor 'ubuntustudio' 'Ubuntu Studio' 'For creators' '#009BF9' @{ FullDisk = (Get-FullDiskBoot 'casper') + @{ IsoGB = 7; Steps = $UbuntuErase } }
-    )
+        New-Entry 'nixos' 'NixOS' 'NixOS graphical installer' 'nixos.org' '#5277C3' 'nixos' @{
+            Kind = 'nixos'; SecureBootOff = $true; Live = 'nix-store.squashfs'; GrubDir = 'EFI/BOOT'; EspGrub = 'EFI\BOOT\grub.cfg'
+            BootConfigs = @('EFI/BOOT/grub.cfg'); Manual = 'Manual partitioning'; MinGB = 25
+            Steps = @(
+                'Pick your language and keyboard, then click **Next**.'
+                'Fill in your name, username and password. Choose **Graphical** if it asks which NixOS variant to install, then click **Next**.'
+                'At **Partitions**, choose **Manual partitioning** and click **Next**. If it lists several drives, pick the one with the {GB} GB of free space.'
+                'Click the {GB} GB of **Free Space**, then **Create**. Set **File System** to **ext4** and **Mount Point** to **/**, then click **OK**.'
+                'Click {ESP} Then click **Edit**, leave **Content** on **Keep** so it isn''t formatted, set **Mount Point** to **/boot** and click **OK**.'
+                'If it warns that the EFI system partition is smaller than the recommended 1 GiB, click **OK** and carry on: hop checked there is room, and NixOS''s boot loader needs only a few MB.'
+                'Click **Next**, check **Summary** lists only the new **ext4** partition and the existing **/boot** partition, then click **Install**.'
+                "Don't choose **Erase disk** or change any other partition. The installer is running from this drive.")
+            Notes = @("Afterwards this PC starts NixOS through systemd-boot, which lists **Windows Boot Manager** too. Windows stays in your PC's boot menu.")
+        })
 }
 
 # Someone's own copy of a system hop knows, for those that don't start the way Ubuntu's do. Named as its project
@@ -365,6 +381,7 @@ function Get-KnownIso([string]$IsoPath) {
         '^Zorin-OS-' { return 'zorin' }
         '^elementaryos-' { return 'elementary' }
         '^pop-os_' { return 'pop' }
+        '^nixos-graphical-' { return 'nixos' }
         # Calamares, which Ubuntu's steps don't fit.
         '^lubuntu-' { return 'lubuntu' }
         '^ubuntu-unity-' { return 'ubuntu-unity' }

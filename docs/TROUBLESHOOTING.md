@@ -76,7 +76,11 @@ If the installed Linux has the same problem, do the same in its boot menu, then 
 
 ## "Doesn't start with Secure Boot on"
 
-Arch, CachyOS, Omarchy and Pop!_OS need Secure Boot off. Pick the system, click **Turn off Secure Boot**, then **Restart to BIOS**. Find Secure Boot, set it to Disabled, save and exit, then open hop again. If hop can't restart into the BIOS, restart yourself and tap **Delete**, **F2** or **F10** as the PC starts.
+Arch, CachyOS, NixOS, Omarchy and Pop!_OS need Secure Boot off. Pick the system, click **Turn off Secure Boot**, then **Restart to BIOS**. Find Secure Boot, set it to Disabled, save and exit, then open hop again. If hop can't restart into the BIOS, restart yourself and tap **Delete**, **F2** or **F10** as the PC starts.
+
+## "This ISO is built for ARM64 PCs"
+
+You picked an ISO for an ARM64 PC, often named `-aarch64` or `-arm64`, on an Intel or AMD one. Get the ISO for this PC instead: for NixOS, the file ending `-x86_64-linux.iso`. hop doesn't run on ARM64 PCs.
 
 ## "Secure Boot doesn't trust this ISO's boot loader"
 
@@ -90,6 +94,16 @@ off Secure Boot works.
 
 The PC has blocked this boot loader as out of date. This can happen with an older ISO, or one that uses
 an older shim. Use a newer ISO, or turn off Secure Boot.
+
+## NixOS starts at GRUB, with nothing about NixOS
+
+NixOS's EFI loader reads `\EFI\BOOT\grub.cfg` on Windows' EFI partition. hop writes that file to send it to the installer partition, and keeps any original as `\EFI\hop\esp-grub.bak`. Seeing NixOS's own menu instead means that file is the original again, which Undo does on purpose, or something else wrote it.
+
+- Open hop and install NixOS again: it writes the file again.
+- If you undid the install, this is expected. Install again to start NixOS.
+- NixOS needs Secure Boot off.
+
+If NixOS's menu appears but the live system can't find the ISO, hop didn't get to change its initrd. Install again with hop rather than copying the ISO to a stick by hand.
 
 ## The installer doesn't offer to install alongside Windows
 

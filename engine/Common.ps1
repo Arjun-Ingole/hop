@@ -34,6 +34,7 @@ $RootLabel = 'LINUXROOT'
 $SharedLabel = 'SHARED'   # an installer partition kept for Linux's sake, emptied, and no longer hop's
 $EspFolder = 'EFI\hop'   # on Windows' EFI partition
 $EspFolders = @($EspFolder, 'EFI\linuxhop')
+$EspGrubMarker = '# hop installer'
 $EntryMarker = '(hop)'
 $EntryMarkers = @($EntryMarker, '(LinuxHop)')
 $EntryPattern = '\((hop|LinuxHop)\)'

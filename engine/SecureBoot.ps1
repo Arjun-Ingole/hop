@@ -34,8 +34,8 @@ function Get-SecureBootDb {
 
 # Where the ISO's menu says the first kernel is. Memory testers also use the linux command.
 function Get-IsoKernelPath([string]$Root) {
-    # Fedora keeps its menu in grub2, and writes ($root) before its paths.
-    $menu = @('boot\grub\grub.cfg', 'boot\grub2\grub.cfg') | ForEach-Object { Join-Path $Root $_ } |
+    # Fedora keeps its menu in grub2, and writes ($root) before its paths. NixOS's menu is in EFI\BOOT instead.
+    $menu = @('boot\grub\grub.cfg', 'boot\grub2\grub.cfg', 'EFI\BOOT\grub.cfg') | ForEach-Object { Join-Path $Root $_ } |
         Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $menu) { return }
     $text = Get-Content -LiteralPath $menu -Raw

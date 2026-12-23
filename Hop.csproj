@@ -34,6 +34,14 @@
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <!-- Compile against PowerShell 5.1; at runtime the copy built into Windows is used. -->
     <PackageReference Include="Microsoft.PowerShell.5.1.ReferenceAssemblies" Version="1.0.0" PrivateAssets="all" ExcludeAssets="runtime" />
+    <!-- NixOS's initrd is zstd-compressed. These go inside hop.exe, and src/Zstd.cs loads them from there,
+         so the release is still one file. -->
+    <PackageReference Include="ZstdSharp.Port" Version="0.9.1" GeneratePathProperty="true" />
+    <PackageReference Include="System.Memory" Version="4.6.0" GeneratePathProperty="true" PrivateAssets="all" />
+    <PackageReference Include="System.Buffers" Version="4.6.0" GeneratePathProperty="true" PrivateAssets="all" />
+    <PackageReference Include="System.Numerics.Vectors" Version="4.6.0" GeneratePathProperty="true" PrivateAssets="all" />
+    <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.1.0" GeneratePathProperty="true" PrivateAssets="all" />
+    <PackageReference Include="System.Threading.Tasks.Extensions" Version="4.5.4" GeneratePathProperty="true" PrivateAssets="all" />
     <Reference Include="System.Management" />
   </ItemGroup>
 
@@ -43,6 +51,13 @@
     <EmbeddedResource Include="assets\fonts\*.ttf" LogicalName="Hop.Fonts.%(Filename)%(Extension)" />
     <EmbeddedResource Include="assets\logos\*.png" LogicalName="Hop.Logos.%(Filename)%(Extension)" />
     <EmbeddedResource Include="assets\brand\hop-mark-64.png" LogicalName="Hop.Logos.hop.png" />
+    <!-- What ZstdSharp needs on .NET Framework, at the paths its packages install them in. -->
+    <EmbeddedResource Include="$(PkgZstdSharp_Port)\lib\net462\ZstdSharp.dll" LogicalName="Hop.ZstdSharp.dll" />
+    <EmbeddedResource Include="$(PkgSystem_Memory)\lib\net462\System.Memory.dll" LogicalName="Hop.System.Memory.dll" />
+    <EmbeddedResource Include="$(PkgSystem_Buffers)\lib\net462\System.Buffers.dll" LogicalName="Hop.System.Buffers.dll" />
+    <EmbeddedResource Include="$(PkgSystem_Numerics_Vectors)\lib\net462\System.Numerics.Vectors.dll" LogicalName="Hop.System.Numerics.Vectors.dll" />
+    <EmbeddedResource Include="$(PkgSystem_Runtime_CompilerServices_Unsafe)\lib\net462\System.Runtime.CompilerServices.Unsafe.dll" LogicalName="Hop.System.Runtime.CompilerServices.Unsafe.dll" />
+    <EmbeddedResource Include="$(PkgSystem_Threading_Tasks_Extensions)\lib\net461\System.Threading.Tasks.Extensions.dll" LogicalName="Hop.System.Threading.Tasks.Extensions.dll" />
   </ItemGroup>
 
 </Project>

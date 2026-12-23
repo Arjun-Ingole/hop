@@ -250,6 +250,60 @@ function Get-EspGrubConfig($Distro) {
         'configfile $prefix/grub.cfg')
 }
 
+# NixOS's GRUB reads \EFI\BOOT\grub.cfg on the EFI partition, not the config hop writes
+# elsewhere. So that file is pointed at the installer partition too, and whatever was
+# there is kept as \EFI\hop\esp-grub.bak, for Undo to put back.
+function Install-EspGrubRedirect($Distro, [string]$Root) {
+    if (-not $Distro.EspGrub) { return }
+    $relative = $Distro.EspGrub -replace '/', '\'
+    $target = Join-Path $Root $relative
+    $folder = Join-Path $Root $EspFolder
+    $backup = Join-Path $folder 'esp-grub.bak'
+    $record = Join-Path $folder 'esp-grub.txt'
+    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    if (Test-Path -LiteralPath $target) {
+        $existing = [IO.File]::ReadAllText($target)
+        $ours = $existing.StartsWith($EspGrubMarker)
+        if (-not $ours -and -not (Test-Path -LiteralPath $backup)) {
+            Copy-Item -LiteralPath $target -Destination $backup -Force
+            Write-Log "Kept the original \$relative as \$EspFolder\esp-grub.bak."
+        }
+    }
+    if (Test-Path -LiteralPath $target) { (Get-Item -LiteralPath $target -Force).IsReadOnly = $false }
+    New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force | Out-Null
+    $text = (@($EspGrubMarker) + (Get-EspGrubConfig $Distro)) -join "`r`n"
+    [IO.File]::WriteAllText($target, $text + "`r`n", [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText($record, $relative + "`r`n", [Text.Encoding]::ASCII)
+    Write-Log "Pointed \$relative on the EFI system partition at the installer partition."
+}
+
+function Restore-EspGrubRedirect([string]$Root) {
+    $folder = Join-Path $Root $EspFolder
+    $record = Join-Path $folder 'esp-grub.txt'
+    $backup = Join-Path $folder 'esp-grub.bak'
+    if (-not (Test-Path -LiteralPath $record)) { return }
+    $relative = ([IO.File]::ReadAllText($record)).Trim().TrimStart('\')
+    $safe = $relative -and $relative -notmatch '(^|\\)\.\.(\\|$)' -and $relative -notmatch ':'
+    if ($safe) {
+        $target = Join-Path $Root $relative
+        if (Test-Path -LiteralPath $target) {
+            $existing = [IO.File]::ReadAllText($target)
+            if ($existing.StartsWith($EspGrubMarker)) {
+                (Get-Item -LiteralPath $target -Force).IsReadOnly = $false
+                if (Test-Path -LiteralPath $backup) {
+                    Move-Item -LiteralPath $backup -Destination $target -Force
+                    Write-Log "Put back the original \$relative on the EFI system partition."
+                } else {
+                    Remove-Item -LiteralPath $target -Force
+                    Write-Log "Removed hop's \$relative from the EFI system partition."
+                }
+            }
+        }
+    }
+    if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Force }
+    Remove-Item -LiteralPath $record -Force
+}
+
 # systemd-boot only reads its menu and kernels from its own partition, and they don't fit on
 # Windows' EFI partition. So what starts first is the ISO's EFI Shell, whose script finds the
 # installer partition and starts systemd-boot there. Neither is signed: these need Secure Boot off.
@@ -324,6 +378,7 @@ function Register-Installer([string]$Name, $Distro) {
             if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
         }
         Copy-EspLoader $Distro $source (Join-Path $root $EspFolder)
+        Install-EspGrubRedirect $Distro $root
     }
     Write-Log "Copied the installer's boot loader to \$EspFolder on the EFI system partition."
 
