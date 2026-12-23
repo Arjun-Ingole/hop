@@ -32,7 +32,7 @@ Four things limit what it can install:
 
 | | |
 | --- | --- |
-| `src/` (C#, WinForms on .NET Framework 4.8) | The window, plus what PowerShell can't do well: UEFI variables (`Firmware.cs`) and raw disk reads (`DiskProbe.cs`), and the copy of hop that comes back after a restart (`RestartCopy.cs`) |
+| `src/` (C#, WinForms on .NET Framework 4.8) | The window, plus what PowerShell can't do well: UEFI variables (`Firmware.cs`) and raw disk reads (`DiskProbe.cs`), the copy of hop that comes back after a restart (`RestartCopy.cs`), and zstd for NixOS's initrd (`Zstd.cs`) |
 | `engine/` (Windows PowerShell 5.1) | Everything that happens to the PC. Embedded in the exe and run in-process, because the Storage cmdlets are the supported way to resize partitions |
 
 Both ship with Windows 10 and 11, so `hop.exe` needs nothing installed. `Engine.cs` hosts the scripts
@@ -53,6 +53,7 @@ in a runspace and calls their functions one at a time. Progress comes back throu
 | `FullDisk.ps1` | Replacing Windows: whether it can be done, the warning's facts, the steps |
 | `Disk.ps1` | Plans the space, makes partitions, copies files |
 | `Boot.ps1` | The copied boot menu, the EFI partition and the startup entry |
+| `Nixos.ps1` | NixOS's live initrd, pointed at the installer partition |
 | `State.ps1` | What hop left on this PC, and `state.json` |
 | `OtherLinux.ps1` | Finds and removes another Linux, such as Pond |
 | `Install.ps1` | The main flows: install, restart and undo |
@@ -84,6 +85,7 @@ A failure in steps 4 to 6 runs `Invoke-Cleanup`, which puts everything back.
 | Second installer partition (Omarchy) | After the installer | Label `HOPLIVE` |
 | Linux partitions (`prepared` systems) | After the installer | Labels `LINUXBOOT`, `LINUXROOT` |
 | Boot loader copy | `\EFI\hop` on Windows' EFI partition | Fixed path |
+| NixOS's GRUB menu, pointed at hop | `\EFI\BOOT\grub.cfg` on Windows' EFI partition, with the original kept as `\EFI\hop\esp-grub.bak` | Its first line, `# hop installer`. Undo puts the original back |
 | Startup entry | UEFI variables | `(hop)` in its name |
 | ISO | Downloads, or `\hop` on another drive | `C:\ProgramData\hop\downloads.json` |
 | The installer partition, emptied and kept so a Linux keeps starting | Where it was, labelled `SHARED` | `C:\ProgramData\hop\kept.json`. It goes with that Linux |
@@ -134,6 +136,7 @@ Other systems differ in steps 2, 3 and 5. The catalog holds what differs (`Live`
 | CachyOS | GRUB, unsigned | Its own built-in config, by a marker file | `archisolabel=HOPINSTALL` |
 | Arch Linux | systemd-boot, unsigned | See below | `archisolabel=HOPINSTALL` |
 | Omarchy 4.0, 4.5.0-rc3 | GRUB, unsigned | Its own built-in config, by a marker file | `archisolabel=HOPLIVE`. See [Omarchy](#omarchy) |
+| NixOS 26.11 | GRUB, unsigned | The fixed `\EFI\BOOT\grub.cfg`, which hop points at the installer partition | Its initrd's own fstab entry, for the ISO's label. See [NixOS](#nixos) |
 
 Fedora's and Ultramarine's installer, Anaconda, protects the whole disk behind `/run/initramfs/live`,
 and so refuses the disk holding the installer partition. So `Get-DracutBoot` adds kernel arguments that
@@ -255,6 +258,45 @@ its menu has `copytoram=n` after hop's `copytoram`, which wins, and its installe
 
 **Installing Arch first, then Omarchy, isn't an option.** Its online installer was removed in June 2026. `omarchy.org/install` now prints that
 it installs from its ISO.
+
+## NixOS
+
+Read in the 26.11 graphical ISO (`nixos-graphical-26.11.3048.458eea23fac6-x86_64-linux.iso`), its `iso-image.nix` and its initrd. Its GRUB
+and kernel are unsigned, so Secure Boot has to be off. It uses Calamares, whose sequence ends in NixOS's own partition, mount, users and
+umount jobs. Its files all fit on FAT32, the live squashfs included, so it needs no second partition. `Resolve-Download` reads
+nixos.org's download page for the stable channel it names, so a new release is picked up without a change here, and checks the release's
+own checksum against the channel's.
+
+**Its GRUB reads a fixed path on the EFI partition.** `BOOTX64.EFI` is made with `grub-mkimage -p /EFI/BOOT`, so it reads
+`\EFI\BOOT\grub.cfg` there, whatever hop's own `\EFI\hop\grub.cfg` says. So `Install-EspGrubRedirect`, for an entry with `EspGrub`, writes
+that file too: a `# hop installer` line, then `search --no-floppy --label --set=root HOPINSTALL`, `set prefix=($root)/EFI/BOOT` and
+`configfile $prefix/grub.cfg`. That last one loads the installer partition's own menu, which starts by finding `/EFI/nixos-installer-image`
+there. Any file already at that path is kept as `\EFI\hop\esp-grub.bak`, and `\EFI\hop\esp-grub.txt` records the path. Running the install
+again leaves that backup as the original. `Restore-EspGrubRedirect` puts it back, or removes hop's file if there was none, and
+`Invoke-Cleanup` calls it before it removes `\EFI\hop`.
+
+**Its live initrd mounts the ISO by label.** The `*-initrd-fstab` entry in the initrd has
+
+    /dev/disk/by-label/nixos-graphical-26.11-x86_64 /iso iso9660 x-initrd.mount 0 0
+
+which is the ISO's own `volumeID`, `nixos-graphical-<release>-x86_64`. On hop's partition it is FAT32, labelled `HOPINSTALL`, so the
+line has to name that instead. `Update-NixosInitrd`, in `Nixos.ps1`, reads the initrd paths from the copied `\EFI\BOOT\grub.cfg` (or finds
+them in `\boot\nix\store\*-initrd-linux-*`), then walks the concatenated newc cpio archives. In each `*-initrd-fstab` entry it replaces
+that one line with
+
+    /dev/disk/by-label/HOPINSTALL /iso vfat x-initrd.mount 0 0
+
+and fills the rest of the entry with newlines, so the entry keeps its size and every offset after it stays where it was. A byte outside
+that line is never written. If there is no fstab entry, or its line isn't the one hop knows, it stops with an error, and the install
+rolls back rather than making a drive that can't start.
+
+**The initrd is compressed.** NixOS builds it as a zstd frame (magic `28 B5 2F FD`), so `Update-NixosInitrdFile` decompresses it first.
+`src/Zstd.cs` does that with [ZstdSharp](https://github.com/oleg-st/ZstdSharp) (MIT), whose assembly and the .NET Framework assemblies
+it needs are embedded in hop.exe and loaded from there, so the release stays one file. After the change it compresses the result again.
+An initrd that isn't compressed is still changed in place, same size.
+
+**Next to Windows only.** NixOS has `Steps` but no `SecondDisk`, so `WindowsDiskOnly` is set: hop hasn't seen its installer finish on a
+second disk. The steps use `/boot` for the EFI partition, not `/boot/efi` as the other Calamares systems do.
 
 ## Casper and the free space
 

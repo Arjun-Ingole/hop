@@ -59,6 +59,11 @@ Each check is from the serial log or the disk image, not the job's result:
 Ubuntu's ISO in a virtual PC with 7 GB of memory copied itself to memory and then hadn't reached a login after seven
 minutes, which is why hop refuses it.
 
+NixOS 26.11 hasn't been started from hop's partition in a VM. Its two initrds in the graphical ISO were checked,
+each zstd-compressed: decompressed, patched and compressed again, then decompressed with an independent decoder. One
+595-byte `*-initrd-fstab` entry was rewritten, the archive kept its size, and every other entry was byte for byte the
+same.
+
 The installer's choices weren't clicked by a person. Unattended settings stand in for them, except on Debian and Omarchy,
 and the words in the steps come from the installer's own strings or source. The installers were also shown fewer disks or
 choices than a PC would give them. **No real PC has done this.** hop's screens for it have been seen on a real Windows, as below, but only up to the ERASE screen.
@@ -453,6 +458,7 @@ Note which of these you ran in your pull request. Anything touching disks or boo
 - [ ] Click **Later**, then restart Windows yourself: Windows starts, not the installer
 - [ ] Turn on Controlled Folder Access: making partitions still works, or the error explains why
 - [ ] Zorin OS or any Linux Mint next to Windows: click through the steps yourself, press **Restart Now**, and check Windows still starts
+- [ ] NixOS next to Windows: its GRUB menu lists NixOS, the live system finds the ISO, and Calamares installs it
 - [ ] Those on a second disk: refused before anything changes, with the reason
 - [ ] Plug in a USB stick with an Ubuntu ISO written to it: warned before starting, refused at restart
 - [ ] Click Cancel as "Making room" begins: either it cancels with the disk untouched, or the install carries on

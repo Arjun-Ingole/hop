@@ -15,6 +15,7 @@ export const systems = [
   entry('cachyos', 'CachyOS', 'Fast, for gaming', '#008066', 'cachyos', 'cachyos.org', { second: false, sb: false }),
   entry('arch', 'Arch Linux', 'Do it yourself', '#1793D1', 'arch', 'geo.mirror.pkgbuild.com', { replace: true, sb: false }),
   entry('omarchy', 'Omarchy', 'Hyprland, ready to go', '#9ECE6A', 'omarchy', 'omarchy.org', { second: false, replace: true, sb: false }),
+  entry('nixos', 'NixOS', 'NixOS graphical installer', '#5277C3', 'nixos', 'nixos.org', { second: false, replace: false, sb: false }),
   entry('ultramarine', 'Ultramarine', 'Fedora made easy', '#00078F', 'ultramarine', 'images.fyralabs.com', { replace: true }),
   ubuntu('ubuntu-budgie', 'Ubuntu Budgie', 'Dock at the bottom', '#404552', { replace: true }),
   ubuntu('xubuntu', 'Xubuntu', 'Lightweight', '#0044AA', { replace: true }),
@@ -30,7 +31,7 @@ export const systems = [
 export const faqs = [
   ['Do I need a USB stick?', `No. hop puts the installer on a small partition of your own disk and starts it once. <a href="{{root}}guides/first-install/">Your first install</a>`],
   ['Will it delete Windows or my files?', `Not when you install next to Windows, which is the default. hop only uses free space, and nothing changes until you click Start. Changing partitions always carries some risk, so back up anything you can't lose.`],
-  ['Does it work with Secure Boot on?', `For most systems, yes. Arch, CachyOS, Omarchy and Pop!_OS need it off, and hop helps you turn it off. <a href="{{root}}guides/secure-boot/">Secure Boot</a>`],
+  ['Does it work with Secure Boot on?', `For most systems, yes. Arch, CachyOS, NixOS, Omarchy and Pop!_OS need it off, and hop helps you turn it off. <a href="{{root}}guides/secure-boot/">Secure Boot</a>`],
   ['It restarted back into Windows. Now what?', `Nothing is broken. Open hop again: it says what happened and what to try. <a href="{{root}}guides/back-to-windows/">Full steps</a>`],
   ['It says there\'s free space, but it can\'t use it.', `Windows can only shrink a drive as far as the last file it can't move. Drag into the striped part of the bar and click Make room. If that's not enough, hop's shrink tool can do it from outside Windows. <a href="{{root}}guides/make-room/">Make room</a>`],
   ['Can I undo it?', `Yes. Undo changes gives the space back. Once Linux is installed, Remove the installer takes away only the installer, and hop can remove Linux separately. <a href="{{root}}guides/undo/">Undo and remove</a>`],

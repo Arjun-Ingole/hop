@@ -166,6 +166,40 @@ function Resolve-Download($Distro) {
             if (-not $sum.Success) { throw 'Could not find the checksum for the Omarchy ISO.' }
             return New-Download $m.Value $sum.Value 0
         }
+        'nixos' {
+            # nixos.org's download page names the channel of the current stable release, and that
+            # changes with every release. The channel's .sha256 is at
+            # channels.nixos.org/nixos-<release>/latest-nixos-graphical-x86_64-linux.iso.sha256.
+            $page = Get-WebText 'https://nixos.org/download/'
+            $channels = [regex]::Matches($page, 'https://channels\.nixos\.org/nixos-(\d+\.\d+)/latest-nixos-graphical-x86_64-linux\.iso\.sha256') |
+                ForEach-Object { [pscustomobject]@{ Url = $_.Value; Version = [version]$_.Groups[1].Value } } |
+                Sort-Object Version -Descending | Select-Object -First 1
+            if (-not $channels) { throw 'Could not find the NixOS graphical ISO on nixos.org.' }
+            # That file names the current snapshot: <64 hex>  nixos-graphical-<rev>-x86_64-linux.iso.
+            # The snapshot itself is at releases.nixos.org/nixos/<release>/nixos-<rev>/, under the same name.
+            $sums = Get-WebText $channels.Url
+            $m = [regex]::Match($sums, '(?m)^([0-9a-fA-F]{64})[ \t]+\*?(\S+\.iso)[ \t]*$')
+            if (-not $m.Success) { throw "Could not parse NixOS ISO checksum from $($channels.Url)." }
+            $sha = $m.Groups[1].Value
+            $fileName = $m.Groups[2].Value
+            $fileMatch = [regex]::Match($fileName, '^nixos-graphical-(\d+\.\d+\.[0-9A-Za-z._-]+)-x86_64-linux\.iso$')
+            if (-not $fileMatch.Success) { throw "Could not parse NixOS version from filename $fileName." }
+            $fullRev = $fileMatch.Groups[1].Value
+            $shortRev = $channels.Version.ToString()
+            $url = "https://releases.nixos.org/nixos/$shortRev/nixos-$fullRev/nixos-graphical-$fullRev-x86_64-linux.iso"
+            try {
+                $check = Get-WebText "$url.sha256"
+                $checkMatch = [regex]::Match($check, '(?m)^([0-9a-fA-F]{64})[ \t]+\*?(\S+\.iso)[ \t]*$')
+                if (-not $checkMatch.Success) { throw "The NixOS release checksum file at $url.sha256 could not be read." }
+                if ($checkMatch.Groups[2].Value -ne $fileName -or $checkMatch.Groups[1].Value -ine $sha) {
+                    throw "The NixOS release checksum at $url.sha256 doesn't match the channel's checksum for $fileName."
+                }
+            } catch {
+                if ($_.Exception.Message -like 'The NixOS release checksum*') { throw }
+                Write-Log "Could not check the NixOS release checksum at releases.nixos.org: $($_.Exception.Message)"
+            }
+            return New-Download $url $sha 0
+        }
         'arch' {
             $base = 'https://geo.mirror.pkgbuild.com/iso/latest/'
             $m = [regex]::Match((Get-WebText ($base + 'sha256sums.txt')), '(?m)^([0-9a-fA-F]{64}) \*?\s*(archlinux-\d{4}\.\d{2}\.\d{2}-x86_64\.iso)\s*$')
