@@ -296,7 +296,9 @@ it needs are embedded in hop.exe and loaded from there, so the release stays one
 An initrd that isn't compressed is still changed in place, same size.
 
 **Next to Windows only.** NixOS has `Steps` but no `SecondDisk`, so `WindowsDiskOnly` is set: hop hasn't seen its installer finish on a
-second disk. The steps use `/boot` for the EFI partition, not `/boot/efi` as the other Calamares systems do.
+second disk. The steps use `/boot` for the EFI partition, not `/boot/efi` as the other Calamares systems do, and systemd-boot keeps the
+kernel and initrd there too. So `EspLinuxMB` asks for 48 MB: on a 100 MB EFI partition shared with Windows, that only fits once other
+systems' folders are gone.
 
 ## Casper and the free space
 

@@ -352,17 +352,17 @@ function Get-Catalog {
         New-UbuntuFlavor 'ubuntustudio' 'Ubuntu Studio' 'For creators' '#009BF9' @{ FullDisk = (Get-FullDiskBoot 'casper') + @{ IsoGB = 7; Steps = $UbuntuErase } }
         New-Entry 'nixos' 'NixOS' 'NixOS graphical installer' 'nixos.org' '#5277C3' 'nixos' @{
             Kind = 'nixos'; SecureBootOff = $true; Live = 'nix-store.squashfs'; GrubDir = 'EFI/BOOT'; EspGrub = 'EFI\BOOT\grub.cfg'
-            BootConfigs = @('EFI/BOOT/grub.cfg'); Manual = 'Manual partitioning'; MinGB = 25
+            BootConfigs = @('EFI/BOOT/grub.cfg'); Manual = 'Manual partitioning'; MinGB = 25; EspLinuxMB = 48
             Steps = @(
                 'Pick your language and keyboard, then click **Next**.'
                 'Fill in your name, username and password. Choose **Graphical** if it asks which NixOS variant to install, then click **Next**.'
                 'At **Partitions**, choose **Manual partitioning** and click **Next**. If it lists several drives, pick the one with the {GB} GB of free space.'
                 'Click the {GB} GB of **Free Space**, then **Create**. Set **File System** to **ext4** and **Mount Point** to **/**, then click **OK**.'
                 'Click {ESP} Then click **Edit**, leave **Content** on **Keep** so it isn''t formatted, set **Mount Point** to **/boot** and click **OK**.'
-                'If it warns that the EFI system partition is smaller than the recommended 1 GiB, click **OK** and carry on: hop checked there is room, and NixOS''s boot loader needs only a few MB.'
+                'If it warns that the EFI system partition is smaller than the recommended 1 GiB, click **OK**: hop checked there is room for NixOS''s kernel and first initrd.'
                 'Click **Next**, check **Summary** lists only the new **ext4** partition and the existing **/boot** partition, then click **Install**.'
                 "Don't choose **Erase disk** or change any other partition. The installer is running from this drive.")
-            Notes = @("Afterwards this PC starts NixOS through systemd-boot, which lists **Windows Boot Manager** too. Windows stays in your PC's boot menu.")
+            Notes = @("Afterwards this PC starts NixOS through systemd-boot, which lists **Windows Boot Manager** too. Windows stays in your PC's boot menu.", "NixOS keeps its kernel and initrd on the EFI partition as well, so delete old NixOS generations if an update runs out of room there.")
         })
 }
 

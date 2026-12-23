@@ -2583,7 +2583,7 @@ Describe 'Get-EspLinuxMB' {
         Get-EspLinuxMB (Get-Catalog | Where-Object Id -eq $id) $true | Should -Be 25
         Get-EspLinuxMB (Get-Catalog | Where-Object Id -eq $id) $false | Should -Be 0
     }
-    It 'asks <id> for what its installer was seen adding, and a little more' -ForEach @(@{ id = 'cachyos'; mb = 4 }, @{ id = 'debian'; mb = 8 }) {
+    It 'asks <id> for what its installer was seen adding, and a little more' -ForEach @(@{ id = 'cachyos'; mb = 4 }, @{ id = 'debian'; mb = 8 }, @{ id = 'nixos'; mb = 48 }) {
         Get-EspLinuxMB (Get-Catalog | Where-Object Id -eq $id) $true | Should -Be $mb
     }
     It 'asks for nothing for a system that says nothing' {
