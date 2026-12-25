@@ -145,7 +145,7 @@ function Assert-EspFree([string]$Root, [int64]$Needed) {
     $advice = if ($others.Count) {
         ' The biggest other things there: ' + (@($others | ForEach-Object { '{0} ({1:N0} MB)' -f $_.Name, [math]::Ceiling($_.Bytes / 1MB) }) -join ', ') + '. If one belongs to a system that''s no longer installed, removing it makes room.'
     } else { ' What fills it is Windows'' own startup files, so there are no other systems'' files to remove.' }
-    throw ('The EFI system partition is too full: the startup files need {0:N0} MB and {1:N0} MB is free.{2}' -f [math]::Ceiling($Needed / 1MB), [math]::Floor($free / 1MB), $advice)
+    throw ('The EFI system partition is too full: the startup files need at least {0:N0} MB and {1:N0} MB is free.{2}' -f [math]::Ceiling($Needed / 1MB), [math]::Floor($free / 1MB), $advice)
 }
 
 # Each folder in \EFI with what its files take, largest first, for saying what fills the partition.
