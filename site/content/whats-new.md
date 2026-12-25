@@ -1,10 +1,10 @@
 ---
-version: 0.3.6
-headline: Make room works with Microsoft accounts again
+version: 0.3.7
+headline: Try another Linux without leaving a mess
 ---
-- Fixed: **Make room works with Microsoft accounts again.** On some PCs it stopped before its restart. hop now tries a second way when Windows says no.
-- Fixed: **The shrink tool's buttons answer straight away.** They no longer wait for Windows to measure C:.
-- Changed: **hop opens faster when it's finishing something.** Restart, Undo and Clean up no longer wait for C: to be measured.
-- Changed: **Safer as administrator.** hop only loads Windows' own files, runs Windows' tools by their full path and only downloads over HTTPS.
-- Fixed: **Startup entries that confused hop are read correctly.** Some firmware stores them in ways hop didn't expect.
-- Changed: **Bug reports hide more.** Shortened account folders, download tokens and proxy passwords are taken out.
+- New: **hop clears what old Linux systems left behind.** It lists the old startup files first, and keeps a copy for 30 days.
+- New: **Delete the ISOs hop downloaded.** They take a few GB each. Your own ISO is never touched.
+- New: **hop can repair Windows' startup partition.** Some Linux installers mark it as the wrong kind, and then nothing can install.
+- Changed: **Problems show up before the download.** hop checks the startup partition first, not after an hour of waiting.
+- Changed: **Clearer messages.** hop says why it can't use a drive or an ISO, in plain words.
+- Fixed: **"Startup partition too full" now says what fills it.** hop used to blame Windows for files another Linux left.

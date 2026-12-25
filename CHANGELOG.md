@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+- hop's shrink tool can see the eMMC storage of older Atom and Celeron laptops, and shows how far it has got while it shrinks. This comes with the next shrink image, shrink-2: 0.3.7 still uses shrink-1, which was tested end to end.
+
+## 0.3.7 - 2026-12-25
+
 ### Added
 
 - **A Vietnamese translation of the README** (README.vi.md), linked from the top of the English one.
@@ -19,7 +25,6 @@
 - When Windows can't say which disk it's on, hop says so in plain words (issue #37). When something stops with Windows' own error, hop leaves out PowerShell's account of it, and the log says which command it was (issue #26).
 - An ISO without `\EFI\BOOT\BOOTX64.EFI` is no longer called one that can't start on a UEFI PC (issue #39), and hop says which Fedora editions it knows when given another (issue #20).
 - The bug report lists what's on the EFI partition, and every disk.
-- hop's shrink tool can see the eMMC storage of older Atom and Celeron laptops, and shows how far it has got while it shrinks. This comes with the next shrink image, shrink-2: 0.3.6 still uses shrink-1, which was tested end to end.
 
 ## 0.3.6 - 2026-12-10
 
