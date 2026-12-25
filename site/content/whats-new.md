@@ -1,10 +1,8 @@
 ---
-version: 0.3.7
-headline: Try another Linux without leaving a mess
+version: 0.3.8
+headline: NixOS and Fedora KDE
 ---
-- New: **hop clears what old Linux systems left behind.** It lists the old startup files first, and keeps a copy for 30 days.
-- New: **Delete the ISOs hop downloaded.** They take a few GB each. Your own ISO is never touched.
-- New: **hop can repair Windows' startup partition.** Some Linux installers mark it as the wrong kind, and then nothing can install.
-- Changed: **Problems show up before the download.** hop checks the startup partition first, not after an hour of waiting.
-- Changed: **Clearer messages.** hop says why it can't use a drive or an ISO, in plain words.
-- Fixed: **"Startup partition too full" now says what fills it.** hop used to blame Windows for files another Linux left.
+- New: **NixOS.** Set up your whole system from one file. It gets its own startup partition, so Windows' stays as it is. Needs Secure Boot off.
+- New: **Fedora KDE.** Up-to-date Fedora with a desktop that feels like Windows.
+- New: **Your own ISO of either works too.** hop looks inside the file to tell which one it is.
+- Changed: **Clearer Fedora steps.** They say what to click when the installer warns about a small startup partition.
