@@ -42,7 +42,9 @@ If you also see **Remove (name)**, that Linux is still installed. Remove it firs
 - Anything it can't be sure about. With another Linux installed, hop only clears files that name a Linux that's gone.
 - An ISO you downloaded yourself.
 
-If you keep a Linux on a drive that isn't plugged in, plug it in before you clear anything.
+If Windows was started through a Linux boot menu, hop clears nothing. That menu may be what starts Windows.
+
+If you keep a Linux on a drive that isn't plugged in, plug it in before you clear anything. If you forget, hop keeps a copy of the files for 30 days. Plug the drive in, open hop, and click **Put startup files back**.
 
 ## Don't let it fill again
 

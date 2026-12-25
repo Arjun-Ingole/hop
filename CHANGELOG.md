@@ -5,13 +5,15 @@
 ### Added
 
 - **A Vietnamese translation of the README** (README.vi.md), linked from the top of the English one.
-- **hop clears what earlier systems left behind.** Trying one Linux after another could fill Windows' small EFI partition with old kernels and boot loaders, and the startup menu with entries that start nothing. When there are some, the first screen offers **Clear old startup files**, lists each one, and clears them. With another Linux installed, it only offers what names a Linux that's gone. Windows' files, the PC maker's and anything hop can't be sure of stay.
+- **hop clears what earlier systems left behind.** Trying one Linux after another could fill Windows' small EFI partition with old kernels and boot loaders, and the startup menu with entries that start nothing. When there are some, the first screen offers **Clear old startup files**, lists each one, and clears them. With another Linux installed, it only offers what names a Linux that's gone. Windows' files, the PC maker's and anything hop can't be sure of stay, and nothing goes while a Linux boot menu may be what starts Windows. hop keeps a copy for 30 days, and offers to put it back if that Linux turns up.
 - **hop offers to delete the ISOs it downloaded**, finished or not, on the first screen and after removing the installer. Your own ISO is never offered.
 - **An EFI partition marked as the wrong kind can be repaired** (issue #36). A Linux installer or a partition tool can do that, and then Windows can't open it. hop used to blame security software. Now it says what's wrong and puts the mark back, without writing anything in the partition.
 
 ### Changed
 
 - **A full or blocked EFI partition stops an install before the download**, not after it (issue #41). The message also counts what's outside `\EFI`, where a Linux that used the partition as `/boot` leaves its kernels. Before, it said Windows' own files filled it.
+- Removing another Linux pauses BitLocker first, as installing does, because a change to the startup menu can make it ask for the recovery key.
+- Closing hop while it reads the PC lets it finish with the EFI partition first, so that doesn't keep a drive letter.
 - The empty partition Undo sometimes leaves so a Linux keeps starting now goes when hop removes that Linux.
 - The steps for Arch and CachyOS say why the EFI partition goes on `/boot/efi`, and every system's steps say to open hop again afterwards.
 - When Windows can't say which disk it's on, hop says so in plain words (issue #37). When something stops with Windows' own error, hop leaves out PowerShell's account of it, and the log says which command it was (issue #26).

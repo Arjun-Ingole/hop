@@ -1489,6 +1489,7 @@ Describe 'Removing one Linux when another shares Windows'' EFI partition' {
         (Find-OtherSystem 0).Kept | Should -Be 'Pond'
     }
     It 'leaves kept loaders on the EFI partition and in the startup menu when removing' {
+        Mock Suspend-BitLockerForSetup { $false }
         Mock Remove-PartitionByGuid { }
         Mock Set-Status { }
         Mock Get-OtherSystem { [pscustomobject]@{ Name = 'the other Linux'; Entries = @(); Kept = @('Linux Mint'); WindowsEsp = '{esp}'; OnWindowsDisk = $true; Selection = 'what was shown'; Partitions = @([pscustomobject]@{ Guid = '{pond}'; DiskNumber = 0; Size = [int64]40GB }) } }

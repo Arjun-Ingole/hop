@@ -253,12 +253,10 @@ try {
     Check 'the row is measured once chosen' (-not $measured.Estimated -and $measured.UsableGB -eq $space.UsableGB) ''
 
     Step 'Download lands on the chosen drive'
-    $source = Join-Path $Folder 'source.iso'
-    [IO.File]::WriteAllBytes($source, (New-Object byte[] (2MB)))
     $folderOnD = Get-DownloadFolder $dLetter
     Check 'the folder is on that drive' ($folderOnD -eq "$dLetter`:\hop") $folderOnD
-    $hash = (Get-FileHash $source -Algorithm SHA256).Hash
-    $download = New-Download ('file:///' + ($source -replace '\\', '/')) $hash 0
+    # A small file of hop's own that never changes, over HTTPS and through GitHub's redirect: hop takes nothing else.
+    $download = New-Download 'https://github.com/Arjun-Ingole/hop/releases/download/v0.3.6/hop.exe' '591f711c9ce239f892b6bdee29250b90b5682b2ec7eeacd0fd05b9c6a2384e91' 0
     Close-IsoHold (Get-Iso $download (Join-Path $folderOnD $download.FileName))
     Check 'curl really saved it there and the checksum matched' (Test-Path (Join-Path $folderOnD $download.FileName)) ''
     Check 'nothing partial is left' (-not (Test-Path (Join-Path $folderOnD "$($download.FileName).part"))) ''

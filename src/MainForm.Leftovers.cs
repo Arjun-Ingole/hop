@@ -14,7 +14,8 @@ namespace Hop
         /// </summary>
         void OfferLeftovers()
         {
-            if (startup.OldStartup != null) FooterSecondLink(startup.OldStartup.Amount > 0 ? $"Clear old startup files ({startup.OldStartup.Amount:0} MB)" : "Clear old startup entries", ShowOldStartup);
+            if (startup.StartupToRestore != null) FooterSecondLink("Put startup files back", ShowRestoreStartup);
+            else if (startup.OldStartup != null) FooterSecondLink(startup.OldStartup.Amount > 0 ? $"Clear old startup files ({startup.OldStartup.Amount:0} MB)" : "Clear old startup entries", ShowOldStartup);
             else if (startup.OldDownloads != null) FooterSecondLink($"Delete old downloads ({startup.OldDownloads.Amount:0.#} GB)", () => ShowOldDownloads(ShowChoose));
             else return;
             // A long link beside a long button. The other link's own job can be done first, and this comes back after it.
@@ -30,9 +31,9 @@ namespace Hop
         {
             var old = startup.OldStartup;
             if (old == null) { ShowChoose(); return; }
-            steps.Set(old.Items, new[] { "If you have Linux on a drive that isn't plugged in, plug it in and open hop again first." });
+            steps.Set(old.Items, new[] { "hop keeps a copy of the files for 30 days, and offers to put them back if their Linux turns up." });
             Arrange(new[] { new[] { Run.Gray("Clear"), Run.Black("old startup files") } },
-                "Linux systems that aren't on this PC any more left these behind. They can fill the small partition every system starts from. Windows' own startup files stay.",
+                "hop can't find the Linux these belong to. If it's on a drive that isn't plugged in, go back, plug it in and open hop again. If it's gone, clear them: they fill the small partition every system starts from. Windows' own files stay.",
                 Secondary, steps, 24);
             Footer("Back", ShowChoose, "Clear", () => _ = ClearOldStartupAsync(old));
         }
@@ -41,6 +42,25 @@ namespace Hop
             new[] { new[] { Run.Gray("Clearing"), Run.Black("old startup files") } },
             async () => { await StopBackgroundMeasureAsync(); await engine.RemoveOldStartupAsync(old.Selection); },
             ex => ShowCouldntClear("old startup files", ex));
+
+        void ShowRestoreStartup()
+        {
+            var copy = startup.StartupToRestore;
+            if (copy == null) { ShowChoose(); return; }
+            steps.Set(copy.Items, null);
+            Arrange(new[] { new[] { Run.Gray("Put back"), Run.Black("startup files") } },
+                "hop cleared these when it couldn't find the Linux they belong to. That Linux is on this PC now, and may not start without them.", Secondary, steps, 24);
+            Footer("Back", ShowChoose, "Put them back", () => _ = WorkThenChooseAsync(
+                new[] { new[] { Run.Gray("Putting back"), Run.Black("startup files") } },
+                async () => { await StopBackgroundMeasureAsync(); await engine.RestoreOldStartupAsync(copy.Selection); },
+                ShowCouldntRestore));
+        }
+
+        void ShowCouldntRestore(Exception ex)
+        {
+            Arrange(new[] { new[] { Run.Gray("Couldn't put back"), Run.Black("startup files") } }, Describe(ex), Danger, null, 0);
+            Footer(ReportLink, () => _ = CopyReportAsync(), "Back", () => _ = LookAgainAsync());
+        }
 
         void ShowOldDownloads(Action goBack)
         {

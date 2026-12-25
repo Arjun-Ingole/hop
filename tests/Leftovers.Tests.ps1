@@ -19,6 +19,25 @@ BeforeAll {
     function New-Entry-Of([int]$Number, [string]$Description, [string]$Path, [string]$Guid) {
         [pscustomobject]@{ Number = $Number; Description = $Description; Path = $Path; PartitionGuid = $Guid }
     }
+    # The first bytes of a partition, as the real thing has them.
+    function New-Head([string]$Kind, [string]$Uuid) {
+        $h = New-Object byte[] 131072
+        $put = { param($at, $text) [Text.Encoding]::ASCII.GetBytes($text).CopyTo($h, $at) }
+        $id = { param($at) if ($Uuid) { $hex = $Uuid -replace '-'; for ($i = 0; $i -lt 16; $i++) { $h[$at + $i] = [Convert]::ToByte($hex.Substring($i * 2, 2), 16) } } }
+        switch ($Kind) {
+            'ntfs' { & $put 3 'NTFS    ' }
+            'exfat' { & $put 3 'EXFAT   ' }
+            'bitlocker' { & $put 3 '-FVE-FS-' }
+            'fat' { & $put 82 'FAT32'; $h[510] = 0x55; $h[511] = 0xAA }
+            'ext' { $h[1080] = 0x53; $h[1081] = 0xEF; $h[1024] = 1; & $id 1128 }
+            'btrfs' { & $put 65600 '_BHRfS_M'; & $id 65568 }
+            'luks' { & $put 0 'LUKS'; $h[4] = 0xBA; $h[5] = 0xBE }
+            'lvm' { & $put 512 'LABELONE' }
+            'swap' { & $put 4086 'SWAPSPACE2' }
+            'f2fs' { $h[1024] = 0x10; $h[1025] = 0x20; $h[1026] = 0xF5; $h[1027] = 0xF2 }
+        }
+        ,$h
+    }
     function New-Presence([bool]$Any, [bool]$Certain, [string[]]$Uuids = @()) { [pscustomobject]@{ Any = $Any; Certain = $Certain; Uuids = $Uuids } }
 }
 
@@ -55,53 +74,85 @@ Describe 'What on the EFI partition is only ever Linux''s' {
 }
 
 Describe 'Which Linux this PC still has' {
-    BeforeEach {
-        Mock Get-Disk { [pscustomobject]@{ Number = 0; Guid = 'disk0' } }
-        Mock Get-LinuxDisks { }
-        Mock Get-FileSystemUuid { }
-        Mock Read-PartitionSignature { }
+    BeforeAll {
+        $linuxType = $LinuxPartitionTypes[0]
+        # Offset says which head Read-PartitionHead gives back.
+        function New-Part([string]$Type, [string]$Kind, [string]$Uuid, [string]$Letter, $MbrType) {
+            $script:heads += , (New-Head $Kind $Uuid)
+            [pscustomobject]@{ GptType = $(if ($Type) { $Type }); MbrType = $MbrType; DriveLetter = $Letter; DiskNumber = 0; PartitionNumber = $script:heads.Count; Offset = $script:heads.Count - 1; IsBoot = $false; IsSystem = $false }
+        }
     }
-    It 'says none with only Windows'' partitions' {
-        Mock Get-Partition { @(
-            [pscustomobject]@{ GptType = $EspType; IsSystem = $true; DiskNumber = 0; Offset = 1 }
-            [pscustomobject]@{ GptType = $BasicDataType; IsBoot = $true; DriveLetter = 'C'; DiskNumber = 0; Offset = 2 }
-            [pscustomobject]@{ GptType = $BasicDataType; DiskNumber = 0; Offset = 3 }) }
+    BeforeEach {
+        $script:heads = @()
+        Mock Get-Disk { [pscustomobject]@{ Number = 0; Guid = 'disk0'; PartitionStyle = 'GPT'; Size = 500GB; IsOffline = $false } }
+        Mock Get-Volume { }
+        Mock Get-LinuxDisks { }
+        Mock Read-PartitionHead { , $script:heads[[int]$Partition.Offset] }
+        Mock Get-Partition { $script:parts }
+    }
+    It 'says none with only Windows'' partitions, lettered or not' {
+        $script:parts = @((New-Part $EspType 'fat'), (New-Part $BasicDataType 'ntfs' '' 'C'), (New-Part $BasicDataType 'ntfs'), (New-Part $BasicDataType 'bitlocker' '' 'D'), (New-Part $BasicDataType 'exfat' '' 'E'), (New-Part $BasicDataType 'fat'), (New-Part '{de94bba4-06d1-4d40-a16a-bfd50179d6ac}' 'ntfs'))
         $r = Get-LinuxPresence
         $r.Any | Should -BeFalse
         $r.Certain | Should -BeTrue
     }
-    It 'knows a Linux by its file system''s ID' {
-        Mock Get-Partition { [pscustomobject]@{ GptType = $LinuxPartitionTypes[0]; DiskNumber = 0; Offset = 1 } }
-        Mock Read-PartitionSignature { 'ext' }
-        Mock Get-FileSystemUuid { $uuidHere }
+    It 'knows <kind> by its file system''s ID, whatever its type says' -ForEach @(@{ kind = 'ext' }, @{ kind = 'btrfs' }) {
+        foreach ($type in $linuxType, $BasicDataType) {
+            $script:heads = @()
+            $script:parts = @((New-Part $type $kind $uuidHere 'F'), (New-Part $linuxType 'swap'))
+            $r = Get-LinuxPresence
+            $r.Any | Should -BeTrue
+            $r.Certain | Should -BeTrue
+            $r.Uuids | Should -Be $uuidHere
+        }
+    }
+    It 'can''t be certain with <what>' -ForEach @(
+        @{ what = 'an encrypted one under the usual type'; type = '{0fc63daf-8483-4772-8e79-3d69d8477de4}'; kind = 'luks' }
+        @{ what = 'an encrypted one under its own type'; type = '{ca7d7ccb-63ed-4c53-861c-1742536059cc}'; kind = 'luks' }
+        @{ what = 'LVM'; type = '{e6d6d379-f507-44c2-a23c-238f2a3df928}'; kind = 'lvm' }
+        @{ what = 'ZFS, or any type hop has never heard of'; type = '{6a898cc3-1dd2-11b2-99a6-080020736631}'; kind = 'none' }
+        @{ what = 'a file system hop doesn''t know'; type = '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'; kind = 'f2fs' }) {
+        # Next to one it can identify, which mustn't make up for it.
+        $script:parts = @((New-Part $linuxType 'ext' $uuidHere), (New-Part $type $kind))
         $r = Get-LinuxPresence
         $r.Any | Should -BeTrue
-        $r.Certain | Should -BeTrue
-        $r.Uuids | Should -Be $uuidHere
+        $r.Certain | Should -BeFalse
     }
-    It 'isn''t certain about one it can''t identify, such as an encrypted one' {
-        Mock Get-Partition { [pscustomobject]@{ GptType = $LinuxPartitionTypes[0]; DiskNumber = 0; Offset = 1 } }
-        Mock Read-PartitionSignature { 'luks' }
+    It 'can''t be certain about a partition, a disk or a list it can''t read' {
+        $script:parts = @(New-Part $BasicDataType 'ntfs')
+        Mock Read-PartitionHead { throw 'Access is denied.' }
+        (Get-LinuxPresence).Certain | Should -BeFalse
+        Mock Get-Partition { Write-Error 'The storage service is busy' -Category NotSpecified -ErrorAction Stop }
+        (Get-LinuxPresence).Certain | Should -BeFalse
+        Mock Get-Disk { [pscustomobject]@{ Number = 0; Guid = 'disk0'; PartitionStyle = 'GPT'; Size = 500GB; IsOffline = $true } }
         (Get-LinuxPresence).Certain | Should -BeFalse
     }
-    It 'takes a partition it can''t read as a Linux it can''t identify' {
-        Mock Get-Partition { [pscustomobject]@{ GptType = $BasicDataType; DiskNumber = 0; Offset = 1 } }
-        Mock Read-PartitionSignature { throw 'Access is denied.' }
-        $r = Get-LinuxPresence
-        $r.Any | Should -BeTrue
-        $r.Certain | Should -BeFalse
+    It 'can''t be certain about a whole disk with no partition table' {
+        Mock Get-Partition { Write-Error 'No objects found' -Category ObjectNotFound -ErrorAction Stop }
+        Mock Get-Disk { [pscustomobject]@{ Number = 9999; Guid = ''; PartitionStyle = 'RAW'; Size = 500GB; IsOffline = $false } }
+        (Get-LinuxPresence).Certain | Should -BeFalse
     }
-    It 'counts a Linux on an old MBR disk' {
-        Mock Get-Partition { [pscustomobject]@{ GptType = $null; MbrType = 131; DiskNumber = 0; Offset = 1 } }
-        Mock Read-PartitionSignature { 'ext' }
-        (Get-LinuxPresence).Any | Should -BeTrue
+    It 'doesn''t mind an empty disk, or a card reader with no card' {
+        Mock Get-Partition { Write-Error 'No objects found' -Category ObjectNotFound -ErrorAction Stop }
+        (Get-LinuxPresence).Any | Should -BeFalse
+        Mock Get-Disk { [pscustomobject]@{ Number = 1; Guid = ''; PartitionStyle = 'RAW'; Size = 0; IsOffline = $false } }
+        (Get-LinuxPresence).Any | Should -BeFalse
     }
-    It 'counts one hop put on a disk that isn''t plugged in' {
-        Mock Get-Partition { }
+    It 'counts a Linux on an old MBR disk, and not Windows'' partitions there' {
+        $script:parts = @((New-Part '' 'ntfs' '' 'D' 7), (New-Part '' 'none' '' '' 5))
+        (Get-LinuxPresence).Any | Should -BeFalse
+        $script:parts += New-Part '' 'ext' $uuidHere '' 131
+        (Get-LinuxPresence).Uuids | Should -Be $uuidHere
+    }
+    It 'counts one kept in files on a Windows drive, and one on a disk that isn''t plugged in' {
+        $script:parts = @(New-Part $BasicDataType 'ntfs' '' 'C')
+        Mock Get-Volume { [pscustomobject]@{ DriveLetter = 'C'; DriveType = 'Fixed' } }
+        Mock Test-LinuxInFiles { $true }
+        (Get-LinuxPresence).Certain | Should -BeFalse
+        Mock Test-LinuxInFiles { $false }
+        (Get-LinuxPresence).Any | Should -BeFalse
         Mock Get-LinuxDisks { 'disk7' }
-        $r = Get-LinuxPresence
-        $r.Any | Should -BeTrue
-        $r.Certain | Should -BeFalse
+        (Get-LinuxPresence).Certain | Should -BeFalse
     }
 }
 
@@ -116,7 +167,13 @@ Describe 'Old startup files and entries' {
         New-EspFile $espRoot 'EFI/arch/grubx64.efi' 200
         New-EspFile $espRoot 'vmlinuz-linux' 15000
         Mock Use-Esp { & $Action $espRoot }
-        Mock Get-WindowsEsp { [pscustomobject]@{ Guid = $espGuid } }
+        Mock Get-WindowsEsp { [pscustomobject]@{ Guid = $espGuid; IsSystem = $true } }
+        Mock Get-BootCurrent { 0 }
+        Mock Get-BootOrder { @(0, 1, 2) }
+        Mock Suspend-BitLockerForSetup { $false }
+        Mock Test-CopyRoom { $true }
+        Mock Write-StateFile { Set-Content -LiteralPath $Path -Value $Text }
+        $OldStartupDir = Join-Path $TestDrive ([guid]::NewGuid())
         Mock Get-Partition { @([pscustomobject]@{ Guid = $espGuid }, [pscustomobject]@{ Guid = $here }) }
         Mock Get-BootEntries { @(
             New-Entry-Of 0 'Windows Boot Manager' '\EFI\Microsoft\Boot\bootmgfw.efi' $espGuid
@@ -157,6 +214,25 @@ Describe 'Old startup files and entries' {
         Mock Get-BootEntries { New-Entry-Of 0 'Windows Boot Manager' '\EFI\Microsoft\Boot\bootmgfw.efi' $espGuid }
         Get-OldStartup | Should -BeNullOrEmpty
     }
+    It 'offers nothing unless Windows starts by itself, from this partition' {
+        Mock Get-LinuxPresence { New-Presence $false $true }
+        Mock Get-BootCurrent { 1 }
+        Get-OldStartup | Should -BeNullOrEmpty
+        Mock Get-BootCurrent { 7 }
+        Get-OldStartup | Should -BeNullOrEmpty
+        Mock Get-BootCurrent { }
+        Get-OldStartup | Should -BeNullOrEmpty
+        Mock Get-BootCurrent { 0 }
+        Mock Get-BootOrder { @(1, 2) }
+        Get-OldStartup | Should -BeNullOrEmpty
+        Mock Get-BootOrder { @(1, 0) }
+        Get-OldStartup | Should -Not -BeNullOrEmpty
+        Mock Get-WindowsEsp { [pscustomobject]@{ Guid = $espGuid; IsSystem = $false } }
+        Get-OldStartup | Should -BeNullOrEmpty
+        Mock Get-WindowsEsp { [pscustomobject]@{ Guid = $espGuid; IsSystem = $true } }
+        Remove-Item (Join-Path $espRoot 'EFI/Microsoft/Boot/bootmgfw.efi')
+        Get-OldStartup | Should -BeNullOrEmpty
+    }
     It 'removes what was shown and nothing else' {
         Mock Get-LinuxPresence { New-Presence $true $true @($uuidHere) }
         Remove-OldStartup (Get-OldStartup).Selection
@@ -178,6 +254,74 @@ Describe 'Old startup files and entries' {
         Mock Remove-FirmwareEntry { throw 'refused' } -ParameterFilter { $Number -eq 3 }
         { Remove-OldStartup (Get-OldStartup).Selection } | Should -Throw '*cachyos*'
         Should -Invoke Remove-FirmwareEntry -Times 1 -Exactly -ParameterFilter { $Number -eq 5 }
+    }
+}
+
+Describe 'The copy hop keeps of what it clears' {
+    BeforeEach {
+        $espRoot = Join-Path $TestDrive ([guid]::NewGuid())
+        New-EspFile $espRoot 'EFI/Microsoft/Boot/bootmgfw.efi'
+        New-EspFile $espRoot 'EFI/ubuntu/shimx64.efi' 1500
+        New-EspFile $espRoot 'EFI/ubuntu/grub.cfg' -Text "search.fs_uuid $uuidGone root"
+        New-EspFile $espRoot 'vmlinuz-linux' 3000
+        $OldStartupDir = Join-Path $TestDrive ([guid]::NewGuid())
+        Mock Use-Esp { & $Action $espRoot }
+        Mock Get-WindowsEsp { [pscustomobject]@{ Guid = $espGuid; IsSystem = $true } }
+        Mock Get-Partition { [pscustomobject]@{ Guid = $espGuid } }
+        Mock Get-BootCurrent { 0 }
+        Mock Get-BootOrder { @(0, 1) }
+        Mock Get-BootEntries { @((New-Entry-Of 0 'Windows Boot Manager' '\EFI\Microsoft\Boot\bootmgfw.efi' $espGuid), (New-Entry-Of 1 'ubuntu' '\EFI\ubuntu\shimx64.efi' $espGuid)) }
+        Mock Remove-FirmwareEntry { }
+        Mock Add-FirmwareEntry { 9 }
+        Mock Suspend-BitLockerForSetup { $false }
+        Mock Test-CopyRoom { $true }
+        Mock Write-StateFile { Set-Content -LiteralPath $Path -Value $Text }
+        Mock Get-LinuxPresence { New-Presence $false $true }
+    }
+    It 'comes back whole when its Linux is there after all' {
+        Remove-OldStartup (Get-OldStartup).Selection
+        Join-Path $espRoot 'vmlinuz-linux' | Should -Not -Exist
+        Get-StartupToRestore | Should -BeNullOrEmpty
+        Mock Get-LinuxPresence { New-Presence $true $true @($uuidGone) }
+        Mock Get-BootEntries { New-Entry-Of 0 'Windows Boot Manager' '\EFI\Microsoft\Boot\bootmgfw.efi' $espGuid }
+        $copy = Get-StartupToRestore
+        ($copy.Items -join ' ') | Should -BeLike '*EFI\ubuntu*'
+        Restore-OldStartup $copy.Selection
+        (Get-Item -LiteralPath (Join-Path $espRoot 'EFI/ubuntu/shimx64.efi')).Length | Should -Be 1500KB
+        (Get-Item -LiteralPath (Join-Path $espRoot 'vmlinuz-linux')).Length | Should -Be 3000KB
+        Should -Invoke Add-FirmwareEntry -Times 1 -Exactly -ParameterFilter { $Description -eq 'ubuntu' -and $Path -eq '\EFI\ubuntu\shimx64.efi' }
+        Get-StartupToRestore | Should -BeNullOrEmpty
+    }
+    It 'leaves what a newer system has put there since' {
+        Remove-OldStartup (Get-OldStartup).Selection
+        New-EspFile $espRoot 'vmlinuz-linux' 7
+        Mock Get-LinuxPresence { New-Presence $true $true @($uuidGone) }
+        Restore-OldStartup (Get-StartupToRestore).Selection
+        (Get-Item -LiteralPath (Join-Path $espRoot 'vmlinuz-linux')).Length | Should -Be 7KB
+    }
+    It 'comes before anything is removed, or nothing is' {
+        $shown = (Get-OldStartup).Selection
+        Mock Write-StateFile { throw 'The disk is full.' }
+        { Remove-OldStartup $shown } | Should -Throw '*nothing was removed*'
+        Mock Write-StateFile { Set-Content -LiteralPath $Path -Value $Text }
+        Mock Test-CopyRoom { $false }
+        { Remove-OldStartup $shown } | Should -Throw '*nothing was removed*'
+        Join-Path $espRoot 'EFI/ubuntu/shimx64.efi' | Should -Exist
+        Join-Path $espRoot 'vmlinuz-linux' | Should -Exist
+        Should -Invoke Remove-FirmwareEntry -Times 0 -Exactly
+    }
+    It 'goes after 30 days' {
+        Remove-OldStartup (Get-OldStartup).Selection
+        @(Get-StartupCopies).Count | Should -Be 1
+        Mock Get-Date { [datetime]::Now.AddDays(31) }
+        @(Get-StartupCopies).Count | Should -Be 0
+        @(Get-ChildItem -LiteralPath $OldStartupDir -ErrorAction SilentlyContinue).Count | Should -Be 0
+    }
+    It 'isn''t started when BitLocker can''t be paused' {
+        $shown = (Get-OldStartup).Selection
+        Mock Suspend-BitLockerForSetup { throw 'Could not pause BitLocker.' }
+        { Remove-OldStartup $shown } | Should -Throw '*BitLocker*'
+        Join-Path $espRoot 'EFI/ubuntu/shimx64.efi' | Should -Exist
     }
 }
 
@@ -275,6 +419,12 @@ Describe 'ISOs hop downloaded' {
     It 'never offers someone''s own ISO, even with the name hop''s would have' {
         Set-Content -LiteralPath $iso -Value 'mine'
         Add-Download $iso
+        Get-OldDownloads | Should -BeNullOrEmpty
+    }
+    It 'forgets one whose file has gone, so the same name from a browser is never hop''s' {
+        Add-Download $iso
+        Get-OldDownloads | Should -BeNullOrEmpty
+        Set-Content -LiteralPath $iso -Value 'mine, later'
         Get-OldDownloads | Should -BeNullOrEmpty
     }
     It 'deletes nothing once a file has changed since it was shown' {
