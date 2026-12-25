@@ -2,15 +2,23 @@
 
 ## Unreleased
 
+### Changed
+
+- hop's shrink tool can see the eMMC storage of older Atom and Celeron laptops, and shows how far it has got while it shrinks. This comes with the next shrink image, shrink-2: 0.3.8 still uses shrink-1, which was tested end to end.
+
+## 0.3.8 - 2026-12-26
+
 ### Added
 
 - **NixOS**, next to Windows, with its graphical installer. hop takes the newest stable release, checked against the project's own checksum. NixOS keeps its kernels where the PC starts from, and Windows' startup partition is too small for them, so hop makes NixOS a 1 GB one of its own and Windows' isn't touched. It needs Secure Boot off. Thanks to [5ejd](https://github.com/5ejd), who started this in #40.
-- **Fedora KDE**, next to Windows, with Secure Boot on (issue #20).
+- **Fedora KDE**, next to Windows (issue #20). It's signed as Fedora Workstation is, so Secure Boot can stay on.
 - Your own ISO of either is recognised by what's on it. One made for ARM64 PCs is refused with a message that says so.
 
 ### Changed
 
-- hop's shrink tool can see the eMMC storage of older Atom and Celeron laptops, and shows how far it has got while it shrinks. This comes with the next shrink image, shrink-2: 0.3.7 still uses shrink-1, which was tested end to end.
+- Fedora's and Ultramarine's steps say to click **Next** again when the installer warns that `/boot/efi` is small, as its screen asks.
+
+Both systems were installed and started in virtual PCs, with their real installers. Nobody has reported trying them on a real PC yet. Fedora KDE was tried with Secure Boot off.
 
 ## 0.3.7 - 2026-12-25
 
