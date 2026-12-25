@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Installs Debian or CachyOS next to a stand-in Windows with their real Calamares, on a disk laid out as hop leaves one.
+"""Installs Debian, CachyOS or NixOS next to a stand-in Windows with their real Calamares, on a disk laid out as hop leaves one.
 
 The disk gets a 200 MB EFI partition with stand-ins for Windows' files, a reserved partition, an NTFS "C:", FAT32
 HOPINSTALL filled as Copy-Installer fills it, free space for Linux, and a recovery partition at the end. The numbers are
 the ones Windows gives them: Setup's four first, then hop's HOPINSTALL as 5. prepare.ps1 runs the engine's own
-Update-BootConfig and Copy-EspLoader. The firmware then starts hop's loader through Boot0042 and BootNext, as hop
+Update-BootConfig and Copy-EspLoader. For NixOS, hop's LINUXBOOT and LINUXROOT come first, as 5 and 6. The firmware then starts hop's loader through Boot0042 and BootNext, as hop
 writes them. The test adds a root shell on the serial port to the live system's menu, which it only uses to read
 logs and to know when the desktop is up. Calamares itself is driven through its screens: QEMU takes a screenshot,
 tesseract reads it, and the mouse and keys go in through QEMU, following the steps Get-Steps renders.
@@ -46,9 +46,27 @@ FULL_NAME = 'hop'
 PASSWORD = 'Hopvm-Test-2026'
 # Added after hop's own edits, for this test only: a root shell on the serial port, to read logs with.
 TEST_ARGS = 'systemd.debug_shell=ttyS0'
-NAMES = {'debian': 'Debian', 'cachyos': 'CachyOS'}
+NAMES = {'debian': 'Debian', 'cachyos': 'CachyOS', 'nixos': 'NixOS', 'fedora-kde': 'Fedora KDE'}
 # Windows' numbers: Setup makes the first four, and hop's installer partition takes the next free one.
 NUMBERS = {'MSR': 2, 'C:': 3, 'Recovery': 4, 'HOPINSTALL': 5}
+# With Strategy 'prepared', hop makes Linux's two before its own. They're Linux's to change.
+PREPARED = {'boot': 5, 'root': 6, 'HOPINSTALL': 7}
+
+
+def is_prepared(distro):
+    if distro != 'nixos':
+        return False
+    NUMBERS['HOPINSTALL'] = PREPARED['HOPINSTALL']
+    return True
+
+
+def grub_folder(distro):
+    return {'nixos': 'EFI/BOOT', 'fedora-kde': 'boot/grub2'}.get(distro, 'boot/grub')
+
+
+def test_args(distro):
+    # NixOS signs its live user in on a serial console by itself.
+    return 'console=ttyS0,115200 console=tty0' if distro == 'nixos' else TEST_ARGS
 
 
 def pwsh(*argv):
@@ -119,6 +137,7 @@ def write_vars(name, first, size, guid):
 
 def prepare(args):
     os.makedirs(OUT, exist_ok=True)
+    prepared = is_prepared(args.distro)
     iso = mount(args.iso, os.path.join(WORK, 'iso'), '-o', 'loop,ro')
     sizes = from_json(pwsh('sizes', args.distro, iso))
     log(json.dumps(sizes, indent=1))
@@ -149,12 +168,19 @@ def prepare(args):
         os.unlink(DISK)
     with open(DISK, 'wb') as f:
         f.truncate(DISK_GB << 30)
+    own = []
+    hopinstall = NUMBERS['HOPINSTALL']
+    if prepared:
+        boot_end = free_start + (1 << 30 >> 9)
+        own = ['-n', f'5:{free_start}:{boot_end - 1}', '-t', '5:ef00', '-c', '5:Basic data partition',
+               '-n', f'6:{boot_end}:{rec_start - 1}', '-t', '6:0700', '-c', '6:Basic data partition']
     run('sgdisk', '-o',
         '-n', f'1:{esp_start}:{msr_start - 1}', '-t', '1:ef00', '-c', '1:EFI system partition',
         '-n', f'2:{msr_start}:{c_start - 1}', '-t', '2:0c01', '-c', '2:Microsoft reserved partition',
         '-n', f'3:{c_start}:{inst_start - 1}', '-t', '3:0700', '-c', '3:Basic data partition',
         '-n', f'4:{rec_start}:{last}', '-t', '4:2700', '-c', '4:Basic data partition',
-        '-n', f'5:{inst_start}:{free_start - 1}', '-t', '5:0700', '-c', '5:Basic data partition', DISK)
+        *own,
+        '-n', f'{hopinstall}:{inst_start}:{free_start - 1}', '-t', f'{hopinstall}:0700', '-c', f'{hopinstall}:Basic data partition', DISK)
     layout = run('sgdisk', '-p', DISK, capture=True)
     with open(os.path.join(OUT, 'layout-before.txt'), 'w') as f:
         f.write(layout)
@@ -165,7 +191,10 @@ def prepare(args):
         run('mkfs.fat', '-F', '32', f'{loop}p1')
         run('mkntfs', '-Q', '-L', 'Windows', f'{loop}p3')
         run('mkntfs', '-Q', f'{loop}p4')
-        run('mkfs.fat', '-F', '32', '-n', 'HOPINSTALL', f'{loop}p5')
+        run('mkfs.fat', '-F', '32', '-n', 'HOPINSTALL', f'{loop}p{hopinstall}')
+        if prepared:
+            run('mkfs.fat', '-F', '32', '-n', 'LINUXBOOT', f'{loop}p5')
+            run('mkfs.exfat', '-L', 'LINUXROOT', f'{loop}p6')
         rng = random.Random(42)
         with open(f'{loop}p2', 'r+b') as f:
             f.write(bytes(rng.getrandbits(8) for _ in range(1 << 16)))
@@ -196,7 +225,7 @@ def prepare(args):
             note(f'C: holds {len(windows)} files, hashed to compare afterwards.')
 
         # What Copy-Installer copies: every file Windows can see.
-        installer = mount(f'{loop}p5', os.path.join(WORK, 'installer'))
+        installer = mount(f'{loop}p{hopinstall}', os.path.join(WORK, 'installer'))
         copied = 0
         for folder, _, files in os.walk(iso):
             for name in files:
@@ -213,9 +242,9 @@ def prepare(args):
 
         # The engine's own edits, as Install-Linux and Register-Installer make them, and its loader on the EFI partition.
         run('pwsh', '-NoProfile', '-File', os.path.join(HERE, 'prepare.ps1'), 'boot', args.distro, installer, esp)
-        menu = os.path.join(installer, 'boot/grub/grub.cfg')
+        menu = os.path.join(installer, grub_folder(args.distro), 'grub.cfg')
         shutil.copyfile(menu, os.path.join(OUT, 'grub-hop.cfg'))
-        for folder, _, files in os.walk(os.path.join(installer, 'boot/grub')):
+        for folder, _, files in os.walk(os.path.join(installer, grub_folder(args.distro))):
             for name in files:
                 if not name.endswith('.cfg'):
                     continue
@@ -226,7 +255,7 @@ def prepare(args):
                 if not lines:
                     continue
                 note(f'hop\'s menu, {os.path.relpath(path, installer)}: {lines[0]}')
-                text = re.sub(r'(?m)^(\s*linux\s.*)$', lambda m: m.group(1) + ' ' + TEST_ARGS, text)
+                text = re.sub(r'(?m)^(\s*linux\s.*)$', lambda m: m.group(1) + ' ' + test_args(args.distro), text)
                 with open(path, 'w', encoding='latin-1') as f:
                     f.write(text)
         with open(os.path.join(esp, 'EFI/hop/grub.cfg')) as f:
@@ -427,11 +456,14 @@ def wait_for(vm, phrases, timeout, name, **kw):
 
 # --- Running it ----------------------------------------------------------------------
 
-def shell(vm, timeout=420):
+def shell(vm, timeout=420, root=False):
     deadline = time.time() + timeout
     while time.time() < deadline:
         vm.serial.sendall(b'\necho "__$((40 + 2))__"\n')
         if vm.wait_serial(r'__42__', 5, max(0, len(vm.text) - 200)):
+            if root:
+                vm.serial.sendall(b'sudo -i\n')
+                time.sleep(3)
             vm.sh('stty -echo; export PS1="" PS2=""; export TERM=dumb SYSTEMD_PAGER= PAGER=cat')
             return
     vm.look('no-shell')
@@ -468,11 +500,11 @@ def install(args):
             # Its menu starts the first entry by itself.
             time.sleep(8)
             screen = vm.look('live-menu')
-            note('Live menu: ' + ' | '.join(screen.lines_with('CachyOS', 'boot')))
-        shell(vm)
+            note('Live menu: ' + ' | '.join(screen.lines_with('CachyOS', 'NixOS', 'boot')))
+        shell(vm, root=distro == 'nixos')
         note(f'Root shell up {time.time() - started:.0f} s after starting')
-        record(vm, 'live system', ('cat /proc/cmdline', 'findmnt -R /run/live /run/archiso', 'lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTLABEL,MOUNTPOINTS',
-                                   'free -m', 'command -v ntfsresize; ntfsresize --version 2>&1 | head -n 1'), report=('cat /proc/cmdline', 'findmnt -R /run/live /run/archiso'))
+        record(vm, 'live system', ('cat /proc/cmdline', 'findmnt -R /run/live /run/archiso', 'findmnt /iso; findmnt /nix/.ro-store; systemctl --failed --no-legend', 'lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTLABEL,MOUNTPOINTS',
+                                   'free -m', 'command -v ntfsresize; ntfsresize --version 2>&1 | head -n 1'), report=('cat /proc/cmdline', 'findmnt -R /run/live /run/archiso', 'findmnt /iso; findmnt /nix/.ro-store; systemctl --failed --no-legend'))
         wait_desktop(vm, distro)
         open_installer(vm, distro)
         drive(vm, distro, state)
@@ -485,10 +517,10 @@ def install(args):
 
 
 def wait_desktop(vm, distro):
-    shell_name = 'gnome-shell' if distro == 'debian' else 'plasmashell'
+    shell_name = 'plasmashell' if distro == 'cachyos' else 'gnome-shell'
     deadline = time.time() + 420
     while time.time() < deadline:
-        output, _ = vm.sh(f'pgrep -x {shell_name} >/dev/null && echo up-yes', quiet=True)
+        output, _ = vm.sh(f'pgrep {"-f" if distro == "nixos" else "-x"} {shell_name} >/dev/null && echo up-yes', quiet=True)
         if 'up-yes' in output:
             break
         time.sleep(5)
@@ -501,7 +533,8 @@ def wait_desktop(vm, distro):
 
 
 def calamares_running(vm):
-    output, _ = vm.sh('pgrep -x calamares >/dev/null && echo cal-yes', quiet=True)
+    # NixOS wraps its programs, so there the name is .calamares-wrapped, cut short.
+    output, _ = vm.sh('pgrep "^[.]?calamares" >/dev/null && echo cal-yes', quiet=True)
     return 'cal-yes' in output
 
 
@@ -521,6 +554,10 @@ def open_installer(vm, distro):
             vm.key('esc')
         else:
             raise RuntimeError('Calamares did not start.')
+    elif distro == 'nixos':
+        # Step 1: "The installer opens by itself once the desktop is up".
+        if not wait_calamares(vm, 180):
+            raise RuntimeError('Calamares did not open by itself.')
     else:
         # Step 1: "In the CachyOS Hello window, click Launch installer".
         screen = wait_for(vm, ['Launch installer'], 240, 'hello')
@@ -653,12 +690,12 @@ def drive(vm, distro, state):
             continue
         if screen.has('What is your name', 'Your Full Name', 'log in automatically') and not done.get('users'):
             once('users')
-            users(vm, screen)
+            (users_nixos if distro == 'nixos' else users)(vm, screen)
             acted = time.time()
             continue
         if screen.has('New Partition Table') and not done.get('manual'):
             once('manual')
-            manual(vm, screen, state)
+            (manual_prepared if distro == 'nixos' else manual)(vm, screen, state)
             acted = time.time()
             continue
         if screen.has('Manual partitioning') and not done.get('choice'):
@@ -689,8 +726,7 @@ def drive(vm, distro, state):
             raise RuntimeError('Stuck on a screen:\n' + text)
         # Language, location, keyboard and anything else hop's steps leave as they are.
         if click_next(vm, screen):
-            page = next((line for line in text.splitlines() if len(line) > 8), '')
-            note(f'Next on a screen the steps leave alone: {page[:200]}')
+            note('Next on a screen the steps leave alone: ' + ' | '.join(line for line in text.splitlines() if len(line) > 8)[:400])
             time.sleep(3)
             continue
         time.sleep(4)
@@ -789,6 +825,52 @@ def manual(vm, screen, state):
     click_next(vm, screen)
 
 
+def manual_prepared(vm, screen, state):
+    """The two partitions hop made: LINUXROOT becomes ext4 at /, and LINUXBOOT is kept as it is, at /boot."""
+    note('Partition list: ' + ' | '.join(screen.lines_with('nvme', 'LINUX', 'Free Space', 'Windows', 'EFI', 'Storage')))
+    for label, number, mount_point in (('LINUXROOT', PREPARED['root'], '/'), ('LINUXBOOT', PREPARED['boot'], '/boot')):
+        # Exactly: the two names are close enough to be taken for each other.
+        row = screen.find(label, pick='bottom', exact=True)
+        note(f'{label} is {"named" if row else "NOT named"} in the list')
+        row = row or screen.find(f'nvme0n1p{number}', pick='bottom')
+        if not row:
+            raise RuntimeError(f'No {label} row:\n' + screen.text())
+        vm.click_on(row, label)
+        screen = vm.look(f'{label}-row')
+        vm.click_on(screen.find('Edit', exact=True, pick='bottom'), 'Edit')
+        screen = wait_for(vm, ['Edit Existing Partition', 'Keep'], 30, f'{label}-dialog')
+        note(f'{label} dialog: ' + ' | '.join(screen.lines_with('Content', 'Keep', 'Format', 'Mount', 'File', 'Size', 'Flags', 'boot')))
+        if mount_point == '/':
+            vm.click_on(screen.find('Format', exact=True), 'Format')
+            screen = vm.look('format-chosen')
+            fs = file_system(screen)
+            if fs and not any(w.key == canon('ext4') for w in fs.line):
+                field_right_of(vm, screen, 'File System', 'the file system', fs)
+                vm.type('ext4')
+                vm.key('ret')
+                screen = vm.look('fs-chosen')
+            note('File system now: ' + ' | '.join(screen.lines_with('File System')))
+        else:
+            vm.click_on(screen.find('Keep', exact=True), 'Keep')
+            screen = vm.look('keep-chosen')
+        field_right_of(vm, screen, 'Mount Point', 'the mount point')
+        vm.key('ctrl', 'a')
+        vm.type(mount_point)
+        screen = vm.look(f'{label}-typed')
+        note('Mount point now: ' + ' | '.join(screen.lines_with('Mount Point')))
+        ok = screen.find('OK', exact=True, pick='right')
+        if ok:
+            vm.click_on(ok, 'OK')
+        else:
+            vm.key('ret')
+        screen = vm.look(f'{label}-edited')
+        if screen.has('Edit Existing Partition'):
+            vm.key('ret')
+            screen = vm.look(f'{label}-edited-2')
+    note('Partition list now: ' + ' | '.join(screen.lines_with('nvme', 'LINUX', 'ext4', 'fat32', '/boot')))
+    click_next(vm, screen)
+
+
 def shrink_windows(vm, screen, state):
     """Step: "Click Windows' drive, the ntfs partition of N GB, then Edit. Set Size to M MiB and click OK"."""
     row = screen.find('nvme0n1p3', pick='bottom') or screen.find('/dev/nvme0n1p3', pick='bottom')
@@ -818,6 +900,26 @@ def shrink_windows(vm, screen, state):
         screen = vm.look('windows-shrunk-2')
     note('After the shrink: ' + ' | '.join(screen.lines_with('nvme', 'Free Space', 'ntfs')))
     return screen
+
+
+def users_nixos(vm, screen):
+    """NixOS's page also asks for an administrator's password, unless it's told to use the same one."""
+    label = screen.find('What is your name')
+    vm.click(label.left + 60, label.bottom + 18, 'below "What is your name?"')
+    vm.type(FULL_NAME)
+    # Its boxes are read badly, and what's under them well.
+    below = screen.find('Require strong passwords')
+    vm.click(below.left + 30, below.y - 34, 'the password box, above "Require strong passwords"')
+    vm.type(PASSWORD)
+    vm.key('tab')
+    vm.type(PASSWORD)
+    vm.click_on(screen.find('Use the same password for the administrator'), 'the same password')
+    time.sleep(1)
+    screen = vm.look('users-filled')
+    note('Users screen: ' + ' | '.join(line for line in screen.text().splitlines() if len(line) > 3)[:1200])
+    if screen.has('Password is too short', 'must start with'):
+        raise RuntimeError('The users page was filled in wrong:\n' + screen.text())
+    click_next(vm, screen)
 
 
 def users(vm, screen):
@@ -865,6 +967,9 @@ def after_install(vm, distro):
         return
     root = roots[0]
     note(f'The new root partition: {root}')
+    if distro == 'nixos':
+        # Its /etc is made from its configuration, so a marker would be gone. Its journal says when it started.
+        return
     lines = ['#!/bin/sh', 'sleep 60', 'mkdir -p /var/lib/hop-marker', 'n=$(ls /var/lib/hop-marker | wc -l)',
              'f=/var/lib/hop-marker/boot-$((n+1)).txt',
              '{ date; cat /proc/cmdline; echo "root $(findmnt -no SOURCE /)"; echo "efi $(findmnt -no SOURCE /boot/efi)";'
@@ -951,6 +1056,8 @@ def numbers():
 
 def renumber(args):
     """Deletes HOPINSTALL and moves every later GPT entry down one, as tests/Probe-GptNumbers.ps1 saw Windows do."""
+    with open(STATE) as f:
+        is_prepared(json.load(f)['distro'])
     present, table = numbers()
     note('--- before removing HOPINSTALL\n' + table)
     gone = NUMBERS['HOPINSTALL']
@@ -968,6 +1075,7 @@ def renumber(args):
 def check(args):
     with open(STATE) as f:
         state = json.load(f)
+    prepared = is_prepared(state['distro'])
     failures = []
     layout = run('sgdisk', '-p', DISK, capture=True)
     with open(os.path.join(OUT, f'layout-{args.stage}.txt'), 'w') as f:
@@ -989,10 +1097,13 @@ def check(args):
             same = esp_after.get(path) == digest
             note(f'EFI partition {path}: {"unchanged" if same else "CHANGED or gone"}')
             # Windows' own files and hop's. The fallback loader is a stand-in for what a firmware starts with no entries.
-            if not same and not path.lower().startswith('efi/boot/'):
+            # NixOS has its own EFI partition, so there nothing on Windows' may change.
+            if not same and (prepared or not path.lower().startswith('efi/boot/')):
                 failures.append(path)
         for path in sorted(set(esp_after) - set(state['esp'])):
             note(f'EFI partition {path}: new')
+            if prepared:
+                failures.append(f'{path} is new on Windows\' EFI partition')
         blkid = run('blkid', check=False, capture=True)
         note('blkid:\n' + '\n'.join(line for line in blkid.splitlines() if loop in line))
         root = next((line.split(':')[0] for line in blkid.splitlines() if loop in line and 'TYPE="ext4"' in line), None)
@@ -1001,9 +1112,22 @@ def check(args):
         else:
             system = mount(root, os.path.join(WORK, 'chk-root'), '-o', 'ro,noload')
             try:
-                inspect_root(system, failures, args.stage)
+                inspect_root(system, failures, args.stage, marker=not prepared)
             finally:
                 run('umount', system, check=False)
+        if prepared:
+            boot = mount(f'{loop}p5', os.path.join(WORK, 'chk-boot'), '-o', 'ro')
+            try:
+                run('df', '-h', boot)
+                for folder, _, files in os.walk(boot):
+                    for name in files:
+                        path = os.path.join(folder, name)
+                        note(f'LINUXBOOT {os.path.relpath(path, boot)}, {os.path.getsize(path)} bytes')
+                        if name.endswith('.conf'):
+                            with open(path, errors='replace') as f:
+                                note('  ' + ' | '.join(f.read().splitlines()))
+            finally:
+                run('umount', boot, check=False)
         esp = mount(f'{loop}p1', os.path.join(WORK, 'chk-esp'), '-o', 'ro')
         try:
             for folder, _, files in os.walk(os.path.join(esp, 'EFI')):
@@ -1054,7 +1178,7 @@ def check_windows(loop, state, failures):
         failures.append(f'{len(lost)} files on C: changed')
 
 
-def inspect_root(system, failures, stage):
+def inspect_root(system, failures, stage, marker=True):
     def show(path, pattern=None, limit=30):
         full = os.path.join(system, path)
         if not os.path.exists(full):
@@ -1085,6 +1209,10 @@ def inspect_root(system, failures, stage):
             failures.append('no graphical target in the installed system\'s journal')
     else:
         note('No persistent journal')
+        if not marker and stage == 'renumbered' and len(re.findall(r'(?m)^\s*-?\d+ [0-9a-f]{32}', boots)) < 2:
+            failures.append('no start after the renumbering')
+    if not marker:
+        return
     markers = os.path.join(system, 'var/lib/hop-marker')
     # Each start from the disk leaves one, so starting again after the renumbering leaves a second.
     if stage == 'renumbered' and not os.path.exists(os.path.join(markers, 'boot-2.txt')):
@@ -1106,7 +1234,7 @@ def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='command', required=True)
     p = sub.add_parser('prepare')
-    p.add_argument('--distro', required=True, choices=sorted(NAMES))
+    p.add_argument('--distro', required=True, choices=['cachyos', 'debian', 'nixos'])
     p.add_argument('--iso', required=True)
     p.add_argument('--esp-mb', type=int, default=ESP_MB)
     p.add_argument('--shrink', action='store_true', help="no free space: the installer shrinks C:, as for a drive Windows couldn't shrink")

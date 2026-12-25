@@ -1,6 +1,6 @@
 name: Calamares VM
 
-# Installs Debian and CachyOS next to a stand-in Windows with their real Calamares, on a disk laid out by hop's rules, in
+# Installs Debian, CachyOS and NixOS next to a stand-in Windows with their real Calamares, on a disk laid out by hop's rules, in
 # QEMU with OVMF. Then removes HOPINSTALL as Windows would and starts again. Runs on a push to a probe/calamares branch, or by
 # hand. Green proves nothing by itself: read report.txt and look at the screens. See docs/TESTING.md.
 on:
@@ -13,6 +13,9 @@ on:
         description: "No free space: Calamares shrinks C:, as for a drive Windows couldn't shrink"
         type: boolean
         default: false
+      distros:
+        description: Which to install, as a JSON list
+        default: '["debian", "cachyos", "nixos"]'
 
 permissions:
   contents: read
@@ -20,20 +23,23 @@ permissions:
 jobs:
   install:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        distro: [debian, cachyos]
+        distro: ${{ fromJSON(inputs.distros || '["debian", "cachyos", "nixos"]') }}
         # Windows makes 100 MB on most PCs, some makers 260 MB. Both installers ask for more.
         esp: [100, 200]
+        # NixOS doesn't use Windows'.
+        exclude:
+          - {distro: nixos, esp: 200}
     steps:
       - uses: actions/checkout@v7
 
       - name: Get ready to run a VM
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils ovmf gdisk dosfstools ntfs-3g tesseract-ocr tesseract-ocr-eng python3-pil python3-pip binutils >/dev/null
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils ovmf gdisk dosfstools exfatprogs ntfs-3g tesseract-ocr tesseract-ocr-eng python3-pil python3-pip binutils >/dev/null
           sudo pip3 install --break-system-packages -q virt-firmware
           sudo chmod 666 /dev/kvm
           sudo mkdir -p /mnt/cvm/out
