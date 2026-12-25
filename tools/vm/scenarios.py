@@ -918,6 +918,145 @@ Set-Partition -DiskNumber $esp.DiskNumber -PartitionNumber $esp.PartitionNumber 
     s.hop_log()
 
 
+STAYS, GONE = 'aaaaaaaa-1111-4222-8333-444444444444', 'bbbbbbbb-1111-4222-8333-444444444444'
+
+RAW_WRITE = r"""
+Add-Type @'
+using System; using System.IO; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
+public static class Raw {
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern SafeFileHandle CreateFile(string n, uint a, uint s, IntPtr p, uint d, uint f, IntPtr t);
+  public static void Write(int disk, long offset, byte[] data) {
+    using (var h = CreateFile(@"\\.\PhysicalDrive" + disk, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) {
+      if (h.IsInvalid) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+      using (var f = new FileStream(h, FileAccess.ReadWrite, 4096, false)) { f.Position = offset; f.Write(data, 0, data.Length); f.Flush(); }
+    }
+  }
+}
+'@
+function Set-Head($partition, [string]$name) {
+    $head = (New-Object Net.WebClient).DownloadData("http://10.0.2.2:@PORT@/file/$name")
+    [Raw]::Write($partition.DiskNumber, [int64]$partition.Offset, $head)
+    "wrote $name to disk $($partition.DiskNumber) partition $($partition.PartitionNumber)"
+}
+$linux = '{0fc63daf-8483-4772-8e79-3d69d8477de4}'
+"""
+
+KEPT_FACTS = r"""
+mountvol S: /s
+foreach ($f in 'EFI\ubuntu\shimx64.efi', 'EFI\ubuntu\grub.cfg', 'EFI\fedora\shimx64.efi', 'EFI\fedora\grub.cfg', 'EFI\arch\grubx64.efi', 'vmlinuz-linux', 'EFI\Microsoft\Boot\bootmgfw.efi') {
+    "file $f = " + $(if (Test-Path "S:\$f") { (Get-FileHash "S:\$f").Hash.Substring(0, 16) } else { 'GONE' })
+}
+mountvol S: /d
+[void][Reflection.Assembly]::LoadFrom('C:\Users\hop\Downloads\hop.exe')
+foreach ($e in [Hop.Firmware]::ListEntries()) { "entry $($e.Description) | $($e.Path)" }
+Get-Partition | Where-Object DiskNumber -ne (Get-Partition -DriveLetter C).DiskNumber | ForEach-Object { "other disk: partition $($_.PartitionNumber) $($_.GptType) $([int]($_.Size/1MB)) MB" }
+"""
+
+
+def linux_heads():
+    """The first 128 KB of real file systems, made by the tools a Linux installer uses."""
+    folder = os.path.join(hopvm.WORK, 'files')
+    image = os.path.join(hopvm.RUN, 'linux.img')
+    os.makedirs(hopvm.RUN, exist_ok=True)
+    for name, command in (('stays', ['mkfs.ext4', '-q', '-F', '-U', STAYS, image]), ('gone', ['mkfs.ext4', '-q', '-F', '-U', GONE, image]),
+                          ('luks', ['cryptsetup', 'luksFormat', '-q', '--pbkdf', 'pbkdf2', '--key-file', '/etc/hostname', image])):
+        with open(image, 'wb') as f:
+            f.truncate(256 * 1024 * 1024)
+        hopvm.run(*command)
+        with open(image, 'rb') as f, open(os.path.join(folder, name + '.bin'), 'wb') as out:
+            out.write(f.read(128 * 1024))
+
+
+def scenario_leftoverskept(bench):
+    """Leftovers next to a Linux that's still there: only what's gone is cleared, and it comes back when its Linux does."""
+    linux_heads()
+    vm, s = bench.fresh(second_disk=True)
+    s.desktop()
+    s.get_hop()
+    raw = RAW_WRITE.replace('@PORT@', str(hopvm.PORT))
+
+    def reopen(name):
+        vm.ps('Stop-Process -Name hop -Force -ErrorAction SilentlyContinue')
+        time.sleep(3)
+        s.open_as_a_person(name + '-elevation-prompt')
+        s.settle()
+        vm.shot(name)
+        names = s.names()
+        print(f'{name}: {names}', flush=True)
+        return names
+
+    def facts(why):
+        text = vm.ps(KEPT_FACTS, timeout=90)
+        print(f'===== {why}\n{text}', flush=True)
+        return {l.strip() for l in text.splitlines() if l.startswith(('file ', 'entry '))}
+
+    print(vm.ps(raw + r"""
+$disk = Get-Disk | Where-Object PartitionStyle -eq 'RAW' | Select-Object -First 1
+Initialize-Disk -Number $disk.Number -PartitionStyle GPT
+Set-Head (New-Partition -DiskNumber $disk.Number -Size 10GB -GptType $linux) 'stays.bin'
+mountvol S: /s
+$n = 0
+foreach ($f in 'EFI\ubuntu\shimx64.efi', 'EFI\fedora\shimx64.efi', 'EFI\arch\grubx64.efi', 'vmlinuz-linux') {
+    New-Item -ItemType Directory -Force (Split-Path "S:\$f") | Out-Null
+    $n++; $b = New-Object byte[] 1500000; (New-Object Random $n).NextBytes($b); [IO.File]::WriteAllBytes("S:\$f", $b)
+}
+Set-Content S:\EFI\ubuntu\grub.cfg 'search.fs_uuid @GONE@ root'
+Set-Content S:\EFI\fedora\grub.cfg 'search --no-floppy --root-dev-only --fs-uuid --set=dev @STAYS@'
+mountvol S: /d
+[void][Reflection.Assembly]::LoadFrom('C:\Users\hop\Downloads\hop.exe')
+$esp = Get-Partition | Where-Object IsSystem | Select-Object -First 1
+foreach ($e in @('ubuntu', '\EFI\ubuntu\shimx64.efi'), @('Fedora', '\EFI\fedora\shimx64.efi'), @('arch', '\EFI\arch\grubx64.efi')) {
+    [void][Hop.Firmware]::CreateBootEntry($e[0], $esp.PartitionNumber, [int64]($esp.Offset / 512), [int64]($esp.Size / 512), $esp.Guid, $e[1])
+}
+"planted"
+""".replace('@GONE@', GONE).replace('@STAYS@', STAYS), timeout=180), flush=True)
+    before = facts('planted')
+    ubuntu = {f for f in before if 'ubuntu' in f}
+    assert len(ubuntu) == 3 and len(before - ubuntu) >= 8, 'not everything was planted'
+
+    # One Linux is here, and its ID can be read. Ubuntu's isn't.
+    assert any(n.startswith('Clear old startup files') for n in reopen('kept-choose')), 'hop offered nothing to clear'
+    press_starting(s, 'Clear old startup files')
+    time.sleep(2)
+    vm.shot('kept-list')
+    s.press('Clear')
+    s.wait_button('Install', limit=300)
+    time.sleep(2)
+    vm.shot('kept-cleared')
+    after = facts('after Clear')
+    assert (before - ubuntu) <= after, f'something else changed: {before - ubuntu - after}'
+    assert not any('ubuntu' in f and 'GONE' not in f for f in after), "Ubuntu's leftovers are still there"
+    assert not any(n.startswith(('Clear old', 'Put startup')) for n in s.names()), 'hop still offers something'
+
+    # Its drive is plugged in after all.
+    print(vm.ps(raw + r"""
+$disk = (Get-Partition | Where-Object GptType -eq $linux | Select-Object -First 1).DiskNumber
+Set-Head (New-Partition -DiskNumber $disk -Size 10GB -GptType $linux) 'gone.bin'
+""", timeout=90), flush=True)
+    assert 'Put startup files back' in reopen('kept-returned'), 'hop did not offer to put them back'
+    s.press('Put startup files back')
+    time.sleep(2)
+    vm.shot('kept-put-back')
+    s.press('Put them back')
+    s.wait_button('Install', limit=300)
+    time.sleep(2)
+    vm.shot('kept-back')
+    restored = facts('after putting them back')
+    assert before <= restored, f'not all of it came back the same: {before - restored}'
+    assert not any(n.startswith(('Clear old', 'Put startup')) for n in s.names()), 'hop still offers something'
+
+    # Ubuntu goes again, and the Linux that stays is now an encrypted one, which says nothing about whose files these are.
+    print(vm.ps(raw + r"""
+$parts = @(Get-Partition | Where-Object GptType -eq $linux | Sort-Object Offset)
+Remove-Partition -DiskNumber $parts[1].DiskNumber -PartitionNumber $parts[1].PartitionNumber -Confirm:$false
+Set-Partition -DiskNumber $parts[0].DiskNumber -PartitionNumber $parts[0].PartitionNumber -GptType '{ca7d7ccb-63ed-4c53-861c-1742536059cc}'
+Set-Head (Get-Partition -DiskNumber $parts[0].DiskNumber | Where-Object Offset -eq $parts[0].Offset) 'luks.bin'
+""", timeout=90), flush=True)
+    assert not any(n.startswith('Clear old') for n in reopen('kept-encrypted')), 'hop offered to clear files with an encrypted Linux about'
+    assert before <= facts('with an encrypted Linux'), 'something changed by only opening hop'
+    s.hop_log()
+
+
 def undo_after_linux(vm, s, before):
     """Back in Windows from the live system: hop's Undo, and whether it all went back."""
     for second in range(0, 240, 20):
