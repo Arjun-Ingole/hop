@@ -2,7 +2,7 @@
 # Gets a GitHub Actions Ubuntu runner ready to run the VM: the packages, /dev/kvm, and room on /mnt.
 set -e
 sudo apt-get update -qq
-sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools genisoimage >/dev/null
+sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools genisoimage cryptsetup-bin >/dev/null
 # Ubuntu's profile only lets swtpm keep its state in a few places.
 sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm 2>/dev/null || true
 sudo chmod 666 /dev/kvm
