@@ -16,7 +16,7 @@ If Make room set space aside and you haven't installed yet, click **Give the fre
 
 Click **Remove the installer**. It deletes only the installer partition. Linux stays.
 
-Rarely, hop has to keep that partition so Linux still starts. It empties it into a drive called **SHARED** instead, and says why. Don't delete it.
+Rarely, hop has to keep that partition so Linux still starts. It empties it into a drive called **SHARED** instead, and says why. Don't delete it yourself. When you remove that Linux with hop, the empty drive goes too.
 
 ## Removing Linux itself
 
@@ -38,7 +38,9 @@ Plug it back in before you undo.
 
 ## What stays behind
 
-The ISO you downloaded. It's in your Downloads folder, or in `\hop` on another drive. hop says where. Delete it if you don't need it.
+The ISO hop downloaded. hop offers **Delete downloads** once it has cleaned up. An ISO you chose yourself is yours, so hop never deletes it.
+
+Tried several systems? See [Distro hopping](guides/distro-hopping/).
 
 The full list of what hop leaves on a PC is in [How hop works](guides/how-hop-works/#what-hop-leaves-on-a-pc).
 

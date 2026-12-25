@@ -60,7 +60,7 @@ Don't choose **Use entire disk**.
 
 **Debian:** at the menu after restarting, press Enter on **Live system**. Then open **Install Debian** on the desktop.
 
-**CachyOS:** in the CachyOS Hello window, click **Launch installer**. On the **Bootloader** screen, choose **GRUB**.
+**CachyOS:** in the CachyOS Hello window, click **Launch installer**. On the **Bootloader** screen, choose **GRUB**. The others can fill Windows' small startup partition.
 
 Then, for both:
 
@@ -80,7 +80,7 @@ Arch starts at a text prompt and needs the internet. Plug in a cable, or connect
 1. Type `archinstall` and press Enter.
 2. Open **Disk configuration**, then **Partitioning**, and choose **Manual Partitioning**. Select the drive with the free space.
 3. Select the free space and make an **ext4** partition with the mountpoint **/**.
-4. Select Windows' small **FAT32** partition, choose **Assign mountpoint**, type **/boot/efi** and keep it unformatted.
+4. Select Windows' small **FAT32** partition, choose **Assign mountpoint**, type **/boot/efi** and keep it unformatted. Don't use **/boot**: that would fill it.
 5. Under **Bootloader**, choose **Grub**. Set up the rest as you like, then choose **Install**.
 
 ## Omarchy

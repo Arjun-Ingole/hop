@@ -8,9 +8,9 @@ Your PC now usually starts Linux first, with a menu to pick Windows. Your boot m
 
 ## First, remove the installer
 
-Open hop in Windows. It says Linux **is installed** and offers **Remove the installer**. Click it to free about 8 GB. Linux stays.
+Open hop in Windows. It says Linux **is installed** and offers **Remove the installer**. Click it to free about 8 GB. Linux stays. Then click **Delete downloads** to remove the ISO too.
 
-Sometimes hop keeps the installer partition, because removing it would stop Linux starting. CachyOS is one. hop empties it into a drive called **SHARED** that Windows and Linux can both use, and says why. Don't delete it.
+Sometimes hop keeps the installer partition, because removing it would stop Linux starting. CachyOS is one. hop empties it into a drive called **SHARED** that Windows and Linux can both use, and says why. Don't delete it yourself: it goes when you remove that Linux with hop.
 
 ## Switching between Windows and Linux
 

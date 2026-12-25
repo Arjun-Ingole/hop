@@ -61,6 +61,18 @@ hop works through six steps: checking this PC, downloading, checking the downloa
 
 You'll see the same button after an install that failed part way.
 
+## Clear old startup files
+
+This link shows on the first screen when a Linux that's gone left startup files or boot menu entries. hop lists them, and **Clear** removes them. See [Distro hopping](guides/distro-hopping/).
+
+## Delete old downloads
+
+This link shows when ISOs hop downloaded are still there. **Delete** removes the ones listed.
+
+## Windows' startup partition needs a repair
+
+It's marked as the wrong kind of partition, so Windows can't open it. **Repair** corrects the mark and changes nothing on it. If hop then asks for a restart, restart once and open hop again.
+
 ## Undo
 
 **Undo changes** asks what's true for this PC: **Linux isn't installed yet** or **Linux is installed**. Pick one and click **Remove**. See [Undo and remove](guides/undo/).

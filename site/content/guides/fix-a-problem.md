@@ -50,6 +50,14 @@ They're in `HOP-STEPS.txt` on hop's installer partition, **HOPINSTALL**. This si
 
 Click **Clean up**. It removes what hop made, and your files stay. [hop, screen by screen](guides/screens/#clean-up)
 
+## "The EFI system partition is too full"
+
+Files from an earlier Linux usually fill it. Click **Clear old startup files**. [Distro hopping](guides/distro-hopping/)
+
+## "Windows' startup partition needs a repair"
+
+A Linux installer or a partition tool marked it as the wrong kind. Click **Repair**. Nothing on it changes.
+
 ## Windows isn't in the Linux menu
 
 Use your boot menu key for now, then fix the menu from Linux. [Living with two systems](guides/after-install/#windows-isnt-in-the-linux-menu)
