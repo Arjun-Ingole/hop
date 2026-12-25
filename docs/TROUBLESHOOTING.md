@@ -40,6 +40,26 @@ hop's request. In short:
 
 If the entry isn't listed, your firmware removed it, and clicking **Restart now** in hop adds it again.
 
+## "The EFI system partition is too full"
+
+Every system on the PC starts from this partition, and Windows makes it small, often 100 MB. A Linux that used it as `/boot`
+keeps its kernels there, which are far bigger than a boot loader, and they stay when that Linux is removed.
+
+Click **Clear old startup files**, on that screen or at the bottom of the first one. hop lists what belongs to a Linux that's gone
+and clears it. With another Linux installed, it only offers folders whose menu names a file system that isn't on the PC any more,
+because it can't tell whose the rest are. If nothing is offered, the message names the biggest things there.
+
+## "Windows' startup partition needs a repair"
+
+A Linux installer or a partition tool has marked the EFI partition as another kind, for example with a flag called `bios-grub`.
+The firmware doesn't mind, so Windows still starts, but it can't open the partition. **Repair** changes the mark back. Nothing
+in the partition is written. If hop asks for a restart afterwards, restart once and open it again.
+
+## "Windows can't say which disk drive C: is on"
+
+Windows' own disk tools don't list the drive it's running from, so hop can't tell what's next to it. It happens with RAID
+arrays, virtual or network disks, and storage software. A dynamic disk is named as one. hop can't be used on that disk.
+
 ## A black screen when the installer or Linux starts
 
 It's usually the graphics driver, most often on NVIDIA laptops. Wait a couple of minutes first, because the first start can be slow. Windows hasn't been touched, so holding the power button is safe.
@@ -69,7 +89,7 @@ an older shim. Use a newer ISO, or turn off Secure Boot.
 
 ## The installer doesn't offer to install alongside Windows
 
-Ubuntu 24.04's installer is [reported](https://bugs.launchpad.net/ubuntu-desktop-provision/+bug/2068915)
+Ubuntu's installer has been [reported](https://bugs.launchpad.net/ubuntu-desktop-provision/+bug/2068915)
 to ask for BitLocker to be turned off before offering this. If yours does, use the manual option hop
 lists, or turn off BitLocker first.
 
@@ -136,7 +156,8 @@ turns them back on by itself about 20 minutes after it starts. The paging file r
 It asks first if restore points are in the way, because deleting those can't be undone.
 
 hop also moves NTFS system files that Windows' defrag leaves behind, such as `$Mft::$BITMAP`. If it still can't release
-enough, hop says what's in the way. Choose another drive or a second disk, or a smaller size if there's enough for one.
+enough, or Windows stops before it finishes twice in a row, hop offers its shrink tool, which shrinks the drive from outside Windows with one
+restart. That needs BitLocker or Device encryption off. Otherwise choose another drive, a second disk or a smaller size.
 
 If Windows doesn't restart, something else stopped it. After a minute hop says so. Click **Restart now**, or **Back**
 to put its settings back. If the drive isn't there after the restart, hop puts them back and opens as usual.
@@ -186,3 +207,5 @@ To remove an installed Linux, open hop again. It offers to remove it and free th
 only offers this for a Linux that hop put there. So a disk of your own Linux files is never offered for removal.
 
 If you unplugged a drive hop was using, plug it back in before you undo.
+
+Afterwards hop offers to delete the ISOs it downloaded. It never deletes one you chose yourself.

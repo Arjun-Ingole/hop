@@ -85,7 +85,8 @@ A failure in steps 4 to 6 runs `Invoke-Cleanup`, which puts everything back.
 | Linux partitions (`prepared` systems) | After the installer | Labels `LINUXBOOT`, `LINUXROOT` |
 | Boot loader copy | `\EFI\hop` on Windows' EFI partition | Fixed path |
 | Startup entry | UEFI variables | `(hop)` in its name |
-| ISO | Downloads, or `\hop` on another drive | Named in the log |
+| ISO | Downloads, or `\hop` on another drive | `C:\ProgramData\hop\downloads.json` |
+| The installer partition, emptied and kept so a Linux keeps starting | Where it was, labelled `SHARED` | `C:\ProgramData\hop\kept.json`. It goes with that Linux |
 | State and logs | `C:\ProgramData\hop`, writable only by administrators. hop moves aside one it can't trust | Fixed path |
 | Which disks hold Linux hop put there | `C:\ProgramData\hop\linux-disks.json` | Fixed path |
 | What Make room changed, until it's put back | `C:\ProgramData\hop\make-room.json` | Fixed path |
@@ -426,6 +427,25 @@ A startup entry only says which partition and file it starts, and Windows' EFI p
 systems. So `Find-OtherSystem` ties an entry there to the Linux being removed only if there's no other Linux it could
 belong to, or if the small `grub.cfg` next to it names the file system of a partition being removed. Anything else
 stays, with its name in `Kept`, and the screen says so. A leftover entry is much easier to fix than another system's.
+
+## What earlier systems leave
+
+`engine/Leftovers.ps1` finds three things nothing else takes away. Each is shown first, and removed only if a second look
+finds exactly what was shown.
+
+- **Startup files on Windows' EFI partition.** Only what can only be Linux's: a folder in `\EFI` with shim, GRUB, systemd-boot or
+  Limine in it, and kernels, initramfs files and boot menus at the top of the partition. rEFInd and Grub2Win aren't on the list,
+  because people start Windows with them, and nor are PC makers' folders.
+- **Startup entries** that point at one of those folders, at a file that isn't there, or at a partition that isn't on this PC.
+- **ISOs hop downloaded**, from a list it keeps in `downloads.json`. A file that was there before hop is someone's own.
+
+Whose startup files they are is the hard part. With no Linux on any disk, they're all left over. With one, only a folder
+whose `grub.cfg` names a file system ID that no partition has. That needs the ID of every Linux on the PC, so one encrypted,
+unreadable or unplugged disk means hop offers no folders at all. Arch's GRUB has no `grub.cfg` there, so it's never offered then.
+
+**An EFI partition with the wrong type.** Windows finds this partition by its GPT type, and the firmware by the startup entry, so a changed type
+leaves a PC that starts but can't open the partition. hop repairs only the one `BootCurrent` names, with Windows' own loader's
+path, FAT at its start and no other partition with its ID. Only the type is written.
 
 ## Shrinking from outside Windows
 

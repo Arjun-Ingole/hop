@@ -34,11 +34,12 @@ If it isn't Ubuntu-style, hop says so and stops. Nothing has changed at that poi
 - **Kubuntu.** Its ISO holds a file over 4 GB, which the installer partition (FAT32) can't hold.
 - **Lubuntu and Ubuntu Unity.** Recognised, but refused for now, as in the list.
 - **Replacing Windows.** That's only offered with hop's own download.
-- **An ISO that can't start on a modern (UEFI) PC.** hop checks for this.
+- **Other Fedora editions, such as KDE.** hop only knows Fedora Workstation and Ultramarine's GNOME edition so far.
+- **An ISO without the usual startup file.** hop needs `\EFI\BOOT\BOOTX64.EFI` in it, and says so if it isn't there.
 
 ## Good to know
 
 - hop can't check your file against an official checksum, as it does for its own downloads. Get your ISO from the project's own website.
-- Don't move or delete the file until hop says it's ready.
+- Don't move or delete the file until hop says it's ready. hop never deletes it for you.
 - The installer partition is about the size of your ISO, plus a little.
 - Omarchy on a second disk only works from your own Omarchy 4.0 ISO, not from hop's download.
