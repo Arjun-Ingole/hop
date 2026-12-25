@@ -95,16 +95,6 @@ off Secure Boot works.
 The PC has blocked this boot loader as out of date. This can happen with an older ISO, or one that uses
 an older shim. Use a newer ISO, or turn off Secure Boot.
 
-## NixOS starts at GRUB, with nothing about NixOS
-
-NixOS's EFI loader reads `\EFI\BOOT\grub.cfg` on Windows' EFI partition. hop writes that file to send it to the installer partition, and keeps any original as `\EFI\hop\esp-grub.bak`. Seeing NixOS's own menu instead means that file is the original again, which Undo does on purpose, or something else wrote it.
-
-- Open hop and install NixOS again: it writes the file again.
-- If you undid the install, this is expected. Install again to start NixOS.
-- NixOS needs Secure Boot off.
-
-If NixOS's menu appears but the live system can't find the ISO, hop didn't get to change its initrd. Install again with hop rather than copying the ISO to a stick by hand.
-
 ## The installer doesn't offer to install alongside Windows
 
 Ubuntu's installer has been [reported](https://bugs.launchpad.net/ubuntu-desktop-provision/+bug/2068915)

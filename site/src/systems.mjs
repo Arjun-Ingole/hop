@@ -11,11 +11,11 @@ export const systems = [
   entry('pop', 'Pop!_OS', 'Gaming', '#48B9C7', 'pop', 'pop-os.org', { sb: false }),
   entry('zorin', 'Zorin OS', 'Windows-like', '#15A6F0', 'zorin', 'kernel.org mirror', { second: false, replace: true }),
   entry('fedora', 'Fedora Workstation', 'Up to date', '#51A2DA', 'fedora', 'fedoraproject.org', { replace: true }),
+  entry('fedora-kde', 'Fedora KDE', 'Windows-like, up to date', '#1D99F3', 'fedora', 'fedoraproject.org', { second: false }),
   entry('debian', 'Debian', 'Rock solid', '#A80030', 'debian', 'cdimage.debian.org', { second: false, replace: true }),
   entry('cachyos', 'CachyOS', 'Fast, for gaming', '#008066', 'cachyos', 'cachyos.org', { second: false, sb: false }),
   entry('arch', 'Arch Linux', 'Do it yourself', '#1793D1', 'arch', 'geo.mirror.pkgbuild.com', { replace: true, sb: false }),
   entry('omarchy', 'Omarchy', 'Hyprland, ready to go', '#9ECE6A', 'omarchy', 'omarchy.org', { second: false, replace: true, sb: false }),
-  entry('nixos', 'NixOS', 'NixOS graphical installer', '#5277C3', 'nixos', 'nixos.org', { second: false, replace: false, sb: false }),
   entry('ultramarine', 'Ultramarine', 'Fedora made easy', '#00078F', 'ultramarine', 'images.fyralabs.com', { replace: true }),
   ubuntu('ubuntu-budgie', 'Ubuntu Budgie', 'Dock at the bottom', '#404552', { replace: true }),
   ubuntu('xubuntu', 'Xubuntu', 'Lightweight', '#0044AA', { replace: true }),
@@ -26,6 +26,7 @@ export const systems = [
   entry('mint-mate', 'Linux Mint MATE', 'Traditional', '#69B53F', 'mint', 'kernel.org mirror', { second: false }),
   ubuntu('edubuntu', 'Edubuntu', 'For students', '#A30B00', { replace: true }),
   ubuntu('ubuntustudio', 'Ubuntu Studio', 'For creators', '#009BF9', { replace: true }),
+  entry('nixos', 'NixOS', 'Set up from one file', '#5277C3', 'nixos', 'nixos.org', { second: false, sb: false }),
 ];
 
 export const faqs = [

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- **NixOS**, next to Windows, with its graphical installer. hop takes the newest stable release, checked against the project's own checksum. NixOS keeps its kernels where the PC starts from, and Windows' startup partition is too small for them, so hop makes NixOS a 1 GB one of its own and Windows' isn't touched. It needs Secure Boot off. Thanks to [5ejd](https://github.com/5ejd), who started this in #40.
+- **Fedora KDE**, next to Windows, with Secure Boot on (issue #20).
+- Your own ISO of either is recognised by what's on it. One made for ARM64 PCs is refused with a message that says so.
+
 ### Changed
 
 - hop's shrink tool can see the eMMC storage of older Atom and Celeron laptops, and shows how far it has got while it shrinks. This comes with the next shrink image, shrink-2: 0.3.7 still uses shrink-1, which was tested end to end.
@@ -10,7 +16,6 @@
 
 ### Added
 
-- **NixOS**, with its graphical installer. hop always takes the newest stable NixOS release, as nixos.org names it. NixOS's EFI loader reads a fixed menu file on Windows' EFI partition, so hop writes that file to start the installer partition's own menu, and keeps the original for Undo. Its live initrd mounts the ISO by NixOS's own label, so hop decompresses it, rewrites that one line, and compresses it again, leaving every other entry as it was. Next to Windows only, with Secure Boot off. Your own NixOS ISO is recognised by what's on it.
 - **A Vietnamese translation of the README** (README.vi.md), linked from the top of the English one.
 - **hop clears what earlier systems left behind.** Trying one Linux after another could fill Windows' small EFI partition with old kernels and boot loaders, and the startup menu with entries that start nothing. When there are some, the first screen offers **Clear old startup files**, lists each one, and clears them. With another Linux installed, it only offers what names a Linux that's gone. Windows' files, the PC maker's and anything hop can't be sure of stay, and nothing goes while a Linux boot menu may be what starts Windows. hop keeps a copy for 30 days, and offers to put it back if that Linux turns up.
 - **hop offers to delete the ISOs it downloaded**, finished or not, on the first screen and after removing the installer. Your own ISO is never offered.

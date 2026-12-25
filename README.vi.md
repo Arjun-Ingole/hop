@@ -44,12 +44,12 @@ cài gì trước.
   những hệ thống hop đã thấy xóa đĩa và khởi động lại sau đó.
 
 **Các hệ thống:** elementary OS, Ubuntu và các bản biến thể của nó (Budgie, Xubuntu, Cinnamon, Edubuntu,
-Studio), Linux Mint, Pop!_OS, Zorin OS, Debian, Fedora Workstation, Ultramarine, CachyOS, Arch Linux và Omarchy.
+Studio), Linux Mint, Pop!_OS, Zorin OS, Debian, Fedora Workstation, Fedora KDE, Ultramarine, CachyOS, Arch Linux, NixOS và Omarchy.
 Các ISO khác dựa trên Ubuntu cũng có thể dùng được, nếu bạn tự chọn file. Kubuntu không được hỗ
-trợ, vì ISO của nó có một file quá lớn đối với FAT32. CachyOS, Arch, Omarchy và Pop!_OS cần tắt Secure Boot.
+trợ, vì ISO của nó có một file quá lớn đối với FAT32. CachyOS, Arch, NixOS, Omarchy và Pop!_OS cần tắt Secure Boot.
 Omarchy cũng cần tắt BitLocker hoàn toàn trên ổ của nó, chứ không chỉ tạm dừng, và hop sẽ từ chối cho đến khi
 điều đó được thực hiện. hop sẽ không tự tắt thay cho bạn.
-Debian, CachyOS, Linux Mint và Zorin OS chưa thể cài lên ổ đĩa thứ hai, và Omarchy chỉ từ ISO 4.0 của chính bạn.
+Debian, CachyOS, NixOS, Fedora KDE, Linux Mint và Zorin OS chưa thể cài lên ổ đĩa thứ hai, và Omarchy chỉ từ ISO 4.0 của chính bạn.
 Lubuntu và Ubuntu Unity có trong danh sách nhưng hiện bị từ chối: trình cài đặt của chúng là một trình khác, và hop chưa thấy
 chúng khởi động được sau đó.
 

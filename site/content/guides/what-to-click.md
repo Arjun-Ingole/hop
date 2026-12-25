@@ -52,9 +52,27 @@ Don't format anything else, including the 1 GB **fat32** partition next to it.
 1. On the welcome screen, choose **Not Now**.
 2. Open the install app from the dock, then pick your language.
 3. Select the drive with hop's space and choose **Share disk with other operating systems**.
-4. If it warns **/boot/efi** is small, carry on. hop checked there's room.
+4. If it warns **/boot/efi** is small, click **Next** again. hop checked there's room.
 
 Don't choose **Use entire disk**.
+
+## Fedora KDE
+
+1. In the **Welcome Center** window, click **Install to Hard Drive**, then pick your language.
+2. The rest is the same as Fedora, from step 3 above.
+3. After the restart, click **Begin Setup** to make your account.
+
+## NixOS
+
+It needs the internet, so connect first, from the menu at the top right. The installer opens by itself.
+
+1. Pick your language, location and keyboard. Fill in your name and password, tick **Use the same password for the administrator account**, and choose a desktop.
+2. At **Partitions**, choose **Manual partitioning**.
+3. Click **LINUXROOT**, the big one, then **Edit**. Choose **Format**, set **File System** to **ext4** and **Mount Point** to **/**.
+4. Click **LINUXBOOT**, the 1 GB one, then **Edit**. Leave it on **Keep** and set **Mount Point** to **/boot**.
+5. The **Summary** says it deletes one partition and makes a new one. That's the empty **LINUXROOT** being replaced. If that's the only one, click **Install**.
+
+NixOS's menu doesn't list Windows. Use your PC's boot menu key.
 
 ## Debian and CachyOS
 

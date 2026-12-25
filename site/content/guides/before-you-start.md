@@ -54,4 +54,4 @@ You may never need it. But if the PC goes back to Windows instead of the install
 
 ## Have the internet handy
 
-Arch and CachyOS download parts of themselves during the install, so they need the internet. A network cable is easiest. The others can install without it and update later.
+Arch, CachyOS and NixOS download parts of themselves during the install, so they need the internet. A network cable is easiest. The others can install without it and update later.
