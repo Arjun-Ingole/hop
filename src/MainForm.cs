@@ -213,7 +213,7 @@ namespace Hop
             if (steps.Visible) steps.Wheel(e.Delta);
         }
 
-        static string Describe(Exception ex) => (ex is AggregateException agg ? agg.GetBaseException() : ex).Message;
+        static string Describe(Exception ex) => Engine.Explain(ex);
 
         // --- Layout -----------------------------------------------------------------------
 

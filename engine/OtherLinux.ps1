@@ -156,7 +156,8 @@ function Find-OtherSystem([int]$Disk) {
 
     $name = ($boot | Select-Object -First 1).Description
     if (-not $name) { $name = 'the other Linux' }
-    $all = @($linux) + @($esps)
+    $emptied = @(Get-KeptPartitions $Disk $partitions)
+    $all = @($linux) + @($esps) + $emptied
     [pscustomobject]@{
         Name       = $name
         SizeGB     = [int][math]::Round((($all | Measure-Object -Property Size -Sum).Sum) / 1GB)
@@ -166,7 +167,7 @@ function Find-OtherSystem([int]$Disk) {
         WindowsEsp = $windowsEsp
         OnWindowsDisk = $Disk -eq (Get-WindowsPartition).DiskNumber
         DiskGuid   = (Get-Disk -Number $Disk).Guid
-        PartitionList = @($all | ForEach-Object { "Partition $($_.PartitionNumber), $([math]::Round($_.Size / 1GB, 1)) GB, $(if ($_.GptType -eq $EspType) { 'its startup files' } else { 'Linux' })" })
+        PartitionList = @($all | ForEach-Object { "Partition $($_.PartitionNumber), $([math]::Round($_.Size / 1GB, 1)) GB, $(if ($_.GptType -eq $EspType) { 'its startup files' } elseif ($_.Guid -in @($emptied | ForEach-Object { $_.Guid })) { 'the empty one hop left for it' } else { 'Linux' })" })
         Selection  = Get-OtherSelection $all
     }
 }

@@ -587,8 +587,8 @@ try {
     Check 'and that Linux is now offered for removal' ($null -ne $other -and -not $other.OnWindowsDisk) ''
     Check 'the disk is refused while it has Linux on it' ((Get-DriveBlocker (Get-Disk -Number $b) $null) -like '*already has Linux*') ''
     Remove-OtherSystem (Get-OtherSystem).Selection
-    # With no Linux after it now, the kept partition can go too.
-    Remove-PartitionAt $b $inst.Partition.Offset
+    # With no Linux after it now, the kept partition goes too, without anyone having to find it in Disk Management.
+    Check 'and the empty partition kept for it went with it' ($null -eq (Storage\Get-Partition -DiskNumber $b | Where-Object { [int64]$_.Offset -eq [int64]$inst.Partition.Offset })) ''
     Check 'removing it gives the disk back as it was' ((Get-Layout $b) -eq $beforeLinux) "$(Get-Layout $b) vs $beforeLinux"
     Check 'and forgets the disk' (@(Get-LinuxDisks).Count -eq 0) ''
 

@@ -20,6 +20,8 @@ function Remove-PersonalNames([string]$Text) {
     # A work OneDrive is named after the organisation, and Microsoft accounts can shorten the Users folder name.
     $Text = $Text -ireplace 'OneDrive - [^\\/\r\n]+', 'OneDrive - <hidden>'
     $Text = $Text -ireplace '(?m)(?<=\\Users\\)(?!(?:Public|Default|Default User|All Users)(?:[\\/"'')\s]|$))[^\\/\r\n"'')]+', '<hidden>'
+    # A folder a Linux names after its machine ID, on the EFI partition.
+    $Text = $Text -ireplace '\b[0-9a-f]{32}\b', '<id>'
     # Credentials or expiring tokens in logged download and proxy addresses.
     $Text = $Text -ireplace '(https?://)[^/\s@]+@', '$1<hidden>@'
     $Text -ireplace '(https?://[^\s?"'')]+)\?[^\s"'')]+', '$1?<hidden>'
@@ -70,6 +72,17 @@ function Get-Report {
         foreach ($disk in Get-Disk | Where-Object Number -ne (Get-WindowsPartition).DiskNumber) {
             "Disk $($disk.Number): $($disk.BusType), $($disk.PartitionStyle), $([math]::Round($disk.Size / 1GB)) GB, $($disk.HealthStatus)"
         }
+    }
+    Add-ReportSection $lines 'EFI partition' {
+        Use-Esp {
+            param($root)
+            $volume = [IO.DriveInfo]$root
+            "$([math]::Round($volume.TotalSize / 1MB)) MB, $([math]::Floor($volume.AvailableFreeSpace / 1MB)) MB free"
+            foreach ($item in @(@(Get-EspFolderSizes $root) + @(Get-EspTopSizes $root) | Where-Object { $_ } | Sort-Object Bytes -Descending | Select-Object -First 20)) { '{0}  {1:N1} MB' -f $item.Name, ($item.Bytes / 1MB) }
+        }
+    }
+    Add-ReportSection $lines 'Every disk' {
+        foreach ($disk in Get-Disk) { "Disk $($disk.Number): $($disk.BusType), $($disk.PartitionStyle), $([math]::Round($disk.Size / 1GB)) GB, $(@(Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue).Count) partitions, $($disk.HealthStatus)" }
     }
     Add-ReportSection $lines 'Secure Boot' {
         "Trusted: $((Get-UefiAuthorities (Get-SecureBootDb)) -join ', ')"

@@ -138,6 +138,7 @@ namespace Hop
                 else await ShowReadyAsync();
             }
             else if (startup.Status == "leftover") ShowLeftover();
+            else if (startup.EspMistyped) ShowRepairEsp(ShowChoose);
             else ShowChoose();
         }
 

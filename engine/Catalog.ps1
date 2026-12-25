@@ -267,7 +267,7 @@ function Get-Catalog {
             Kind = 'cachyos'; SecureBootOff = $true; EspLinuxMB = 4; Refused = $(if ('cachyos' -notin $CalamaresProven) { Get-CalamaresRefusal 'CachyOS' }); GrubDir = 'boot/grub'; Manual = 'Manual partitioning'; ManualExtra = $EspExtra
             # Its other boot loaders keep kernels on the EFI partition, which Windows made too small for them.
             # Its desktop list starts on No Desktop.
-            Steps = @('In the CachyOS Hello window, click **Launch installer**, then pick your language and keyboard.', 'On the **Bootloader** screen, choose **GRUB**.') + $CalamaresSteps + @(
+            Steps = @('In the CachyOS Hello window, click **Launch installer**, then pick your language and keyboard.', 'On the **Bootloader** screen, choose **GRUB**. The others keep kernels on Windows'' small startup partition, and fill it.') + $CalamaresSteps + @(
                 'On **Desktop**, choose one, such as **Plasma Desktop**. It starts on **No Desktop**, which has none.'
                 'Fill in your name and password, check the **Summary** lists only the new **ext4** partition and **/boot/efi**, then click **Install** and **Install Now**.', $CalamaresDont)
             Notes = @(($CalamaresNotes -replace '\{NAME\}', 'CachyOS') + " Don't delete hop's installer partition yourself: CachyOS's GRUB finds itself by partition number, which Windows changes when a partition before it goes.") })
@@ -283,7 +283,7 @@ function Get-Catalog {
                 'Type **archinstall** and press Enter.'
                 "Open **Disk configuration**, then **Partitioning**. Choose **Manual Partitioning** and select the drive with the free space."
                 'Select the {GB} GB of free space and make an **ext4** partition with the mountpoint **/**.'
-                'Select {ESP} Choose **Assign mountpoint**, type **/boot/efi** and keep it unformatted.'
+                'Select {ESP} Choose **Assign mountpoint**, type **/boot/efi** and keep it unformatted. Not **/boot**: kernels there would fill it.'
                 'Under **Bootloader**, choose **Grub**. Set up the rest of the menu as you like, including a Profile if you want a desktop, then choose **Install**.'
                 "Don't change any other partition. The installer is running from this drive.")
             # GRUB goes on Windows' EFI partition, the one this firmware is known to start, so both disks are chosen.
@@ -294,7 +294,7 @@ function Get-Catalog {
                     'Open **Disk configuration**, then **Partitioning**. Choose **Manual Partitioning**.'
                     'Under **Select disks for the installation**, press Space on **{DISK}** and on the disk Windows is on, so both have an **X**, then press Enter.'
                     'On **{DISK}**, select the {GB} GB of free space and make an **ext4** partition with the mountpoint **/**.'
-                    'On the disk Windows is on, select {ESP} Choose **Assign mountpoint**, type **/boot/efi** and keep it unformatted.'
+                    'On the disk Windows is on, select {ESP} Choose **Assign mountpoint**, type **/boot/efi** and keep it unformatted. Not **/boot**: kernels there would fill it.'
                     'Under **Bootloader**, choose **Grub**. Set up the rest of the menu as you like, including a Profile if you want a desktop, then choose **Install**.'
                     "Don't change any other partition. The installer is running from {DISK}, and Windows needs the rest of its disk.")
                 Notes = @("Afterwards this PC starts Arch's GRUB from Windows' EFI partition, and Arch itself from {DISK}. Windows stays in your PC's boot menu.")

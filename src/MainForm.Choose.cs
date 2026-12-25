@@ -366,6 +366,7 @@ namespace Hop
                 Footer("Delete restore points", ShowDeleteRestorePoints, primaryText, primaryAction);
             else
                 Footer("Windows and your files stay.", null, primaryText, primaryAction);
+            OfferLeftovers();
             chooseScreen = screen;
         }
 

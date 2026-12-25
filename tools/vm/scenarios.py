@@ -791,6 +791,133 @@ $state = Get-Content C:\ProgramData\hop\state.json -Raw | ConvertFrom-Json
     undo_after_linux(vm, s, before)
 
 
+PLANT_LEFTOVERS = r"""
+[void][Reflection.Assembly]::LoadFrom('C:\Users\hop\Downloads\hop.exe')
+mountvol S: /s
+foreach ($d in 'ubuntu', 'Dell') { New-Item -ItemType Directory -Force "S:\EFI\$d" | Out-Null }
+fsutil file createnew S:\EFI\ubuntu\shimx64.efi 1000000 | Out-Null
+fsutil file createnew S:\EFI\ubuntu\grubx64.efi 2500000 | Out-Null
+Set-Content S:\EFI\ubuntu\grub.cfg 'search.fs_uuid 7300343e-8b03-4bfa-9c44-2f995f339bf6 root'
+fsutil file createnew S:\EFI\Dell\diags.efi 20000 | Out-Null
+fsutil file createnew S:\vmlinuz-linux 15000000 | Out-Null
+# All but 1 MB of what's left, as a fallback initramfs does.
+$free = ([IO.DriveInfo]'S:\').AvailableFreeSpace
+fsutil file createnew S:\initramfs-linux-fallback.img ([int64]$free - 1MB) | Out-Null
+"free on the EFI partition: {0:N1} MB" -f (([IO.DriveInfo]'S:\').AvailableFreeSpace / 1MB)
+mountvol S: /d
+$esp = Get-Partition | Where-Object IsSystem | Select-Object -First 1
+$a = [Hop.Firmware]::CreateBootEntry('ubuntu', $esp.PartitionNumber, [int64]($esp.Offset / 512), [int64]($esp.Size / 512), $esp.Guid, '\EFI\ubuntu\shimx64.efi')
+$b = [Hop.Firmware]::CreateBootEntry('Limine', 7, 1000000, 1000000, '{99999999-9999-4999-8999-999999999999}', '\EFI\limine\limine_x64.efi')
+"planted Boot{0:X4} and Boot{1:X4}" -f $a, $b
+"""
+
+ESP_FACTS = r"""
+$esp = Get-Partition | Where-Object { $_.PartitionNumber -eq 1 -and $_.DiskNumber -eq (Get-Partition -DriveLetter C).DiskNumber }
+"partition 1: type $($esp.GptType), $([int]($esp.Size/1MB)) MB, guid $($esp.Guid), offset $($esp.Offset), IsSystem $($esp.IsSystem), letter [$($esp.DriveLetter)]"
+mountvol S: /s
+if (Test-Path S:\EFI) {
+    Get-ChildItem S:\ -Force | ForEach-Object { "  \$($_.Name)  $($_.Length)" }
+    Get-ChildItem S:\EFI -Force | ForEach-Object { "  \EFI\$($_.Name)" }
+    "  Windows' loader is there: $(Test-Path S:\EFI\Microsoft\Boot\bootmgfw.efi)"
+    "  free: {0:N1} MB" -f (([IO.DriveInfo]'S:\').AvailableFreeSpace / 1MB)
+} else { "  can't be opened" }
+mountvol S: /d
+"entries: " + ((bcdedit /enum firmware | Select-String 'description') -join ' ; ')
+"""
+
+
+def press_starting(s, text, limit=300):
+    """A button or link by how it begins, for those with a size in them."""
+    end = time.time() + limit
+    while time.time() < end:
+        name = next((n for n in s.names() if n.startswith(text)), None)
+        if name:
+            print(f'pressing: {name}', flush=True)
+            s.press(name)
+            return
+        time.sleep(3)
+    s.vm.shot('no-' + text.replace(' ', '-'))
+    raise TimeoutError(f'nothing begins with {text}. There are: {s.names()}')
+
+
+def scenario_leftovers(bench):
+    """An EFI partition other systems filled (issue #41), then one marked as the wrong kind (issue #36)."""
+    vm, s = bench.fresh()
+    s.desktop()
+    s.get_hop()
+    print(vm.ps(PLANT_LEFTOVERS, timeout=120), flush=True)
+    print('===== planted\n' + vm.ps(ESP_FACTS, timeout=60), flush=True)
+    s.open_as_a_person('leftovers-elevation-prompt')
+    s.settle()
+    vm.shot('leftovers-choose')
+    print(s.names(), flush=True)
+
+    # An install has to stop here, before its download, and offer the way out.
+    s.press('Install', limit=60)
+    time.sleep(4)
+    if 'Continue' in s.names():
+        s.press('Continue')
+        time.sleep(3)
+    began = time.time()
+    s.press('Start', limit=30)
+    s.wait_button('Try again', limit=180)
+    print(f'stopped after {time.time() - began:.0f} s', flush=True)
+    vm.shot('leftovers-too-full')
+    print(s.names(), flush=True)
+    s.press('Clear old startup files', limit=10)
+    time.sleep(2)
+    vm.shot('leftovers-list')
+    print(s.names(), flush=True)
+    s.press('Clear')
+    s.wait_button('Install', limit=300)
+    time.sleep(3)
+    vm.shot('leftovers-cleared')
+    names = s.names()
+    print(names, flush=True)
+    facts = vm.ps(ESP_FACTS, timeout=60)
+    print('===== after Clear\n' + facts, flush=True)
+    assert 'vmlinuz' not in facts and 'initramfs' not in facts and r'\EFI\ubuntu' not in facts, 'old startup files are still there'
+    assert r'\EFI\Dell' in facts and "loader is there: True" in facts, "something that isn't Linux's went too"
+    assert 'Limine' not in facts and 'ubuntu' not in facts, 'an old entry is still in the startup menu'
+    assert not any(n.startswith('Clear old') for n in names), 'hop still offers to clear them'
+
+    # What a partition tool's bios-grub flag does. Windows has to start with it, and then hop has to put it right.
+    print(vm.ps(r"""
+Stop-Process -Name hop -Force -ErrorAction SilentlyContinue
+$esp = Get-Partition | Where-Object IsSystem | Select-Object -First 1
+Set-Partition -DiskNumber $esp.DiskNumber -PartitionNumber $esp.PartitionNumber -GptType '{21686148-6449-6e6f-744e-656564454649}'
+"marked as BIOS boot"
+"""), flush=True)
+    restart_and_wait(vm)
+    print('===== marked wrong, and restarted\n' + vm.ps(ESP_FACTS, timeout=60), flush=True)
+    s.open_as_a_person('mistyped-elevation-prompt')
+    s.wait_button('Repair', limit=300)
+    vm.shot('mistyped-screen')
+    print(s.names(), flush=True)
+    s.press('Repair')
+    for _ in range(40):
+        time.sleep(3)
+        names = s.names()
+        if 'Install' in names or 'Back' in names:
+            break
+    vm.shot('mistyped-repaired')
+    print(names, flush=True)
+    facts = vm.ps(ESP_FACTS, timeout=60)
+    print('===== after Repair\n' + facts, flush=True)
+    assert 'c12a7328' in facts.lower(), 'the partition is still marked wrong'
+    s.hop_log()
+    vm.ps('Stop-Process -Name hop -Force -ErrorAction SilentlyContinue')
+    restart_and_wait(vm)
+    facts = vm.ps(ESP_FACTS, timeout=60)
+    print('===== after Repair and a restart\n' + facts, flush=True)
+    assert 'loader is there: True' in facts, 'Windows still can\'t open it'
+    s.open_as_a_person('repaired-elevation-prompt')
+    s.settle()
+    vm.shot('repaired-choose')
+    print(s.names(), flush=True)
+    s.hop_log()
+
+
 def undo_after_linux(vm, s, before):
     """Back in Windows from the live system: hop's Undo, and whether it all went back."""
     for second in range(0, 240, 20):

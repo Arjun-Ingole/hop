@@ -1020,6 +1020,10 @@ Describe 'Read-Iso' {
     AfterEach { Remove-PSDrive -Name HOPISO -Scope Global }
     It 'still wants casper and /.disk/info for a chosen ISO' {
         New-IsoFiles @{ 'EFI\BOOT\BOOTX64.EFI' = 'x'; 'LiveOS\squashfs.img' = 'x' }
+        { Read-Iso 'a.iso' (Get-Distro 'custom' 'a.iso') } | Should -Throw "*hasn't learned yet*"
+    }
+    It 'says what it can use when it doesn''t know an ISO at all' {
+        New-IsoFiles @{ 'EFI\BOOT\BOOTX64.EFI' = 'x'; 'other\thing.img' = 'x' }
         { Read-Iso 'a.iso' (Get-Distro 'custom' 'a.iso') } | Should -Throw '*Ubuntu-style*'
     }
     It 'accepts Fedora, whose ISO has neither' {
@@ -2228,7 +2232,7 @@ Describe 'Assert-EspRoom' {
         Mock Write-Log {}
         Mock Get-OwnLoaderBytes { [int64]0 }
         $err = try { Assert-EspRoom $esp $source 2000000000; $null } catch { $_.Exception.Message }
-        $err | Should -BeLike '*too full*The biggest other folders there: EFI\ubuntu (12 MB), EFI\Dell (3 MB).*no longer installed*'
+        $err | Should -BeLike '*too full*The biggest other things there: EFI\ubuntu (12 MB), EFI\Dell (3 MB).*no longer installed*'
         $err | Should -Not -BeLike '*Microsoft*'
         $err | Should -Not -BeLike '*EFI\hop*'
         Should -Invoke Write-Log -ParameterFilter { $Message -like 'EFI partition: EFI\Microsoft 30.0 MB, EFI\hop 20.0 MB, EFI\ubuntu 12.0 MB, EFI\Dell 3.0 MB' }
