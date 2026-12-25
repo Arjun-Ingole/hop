@@ -50,13 +50,12 @@ New to this? Read [Your first install](https://arjun-ingole.github.io/hop/guides
 | --- | :-: | :-: | :-: |
 | Ubuntu, Xubuntu, Ubuntu Budgie, Ubuntu Cinnamon, Edubuntu, Ubuntu Studio | ✓ | ✓ | ✓ |
 | elementary OS, Fedora Workstation, Ultramarine | ✓ | ✓ | ✓ |
-| Linux Mint (Cinnamon, Xfce, MATE) | | | ✓ |
+| Linux Mint (Cinnamon, Xfce, MATE), Fedora KDE | | | ✓ |
 | Zorin OS, Debian | | ✓ | ✓ |
 | Pop!_OS | ✓ | | |
 | Arch Linux | ✓ | ✓ | |
 | Omarchy | | ✓ | |
-| CachyOS | | | |
-| NixOS | | | |
+| CachyOS, NixOS | | | |
 
 Every system can go next to Windows on the disk Windows is on. A blank in **Secure Boot on** means you need to turn Secure Boot off first. Omarchy also needs BitLocker fully off.
 

@@ -27,7 +27,7 @@ Click the drive's name in the second line of hop's window. The list shows every 
 | **C:** | hop shrinks it, and Linux goes straight after it |
 | **D: or another drive** | hop shrinks that drive instead. Its files stay |
 | **Free space** | Nothing shrinks |
-| **A second disk** | Linux goes on that disk. Not yet for Debian, CachyOS, Linux Mint, Zorin OS or Omarchy |
+| **A second disk** | Linux goes on that disk. Not yet for Debian, CachyOS, NixOS, Fedora KDE, Linux Mint, Zorin OS or Omarchy |
 
 ## Where the download goes
 

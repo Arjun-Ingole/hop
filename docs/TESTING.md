@@ -59,11 +59,6 @@ Each check is from the serial log or the disk image, not the job's result:
 Ubuntu's ISO in a virtual PC with 7 GB of memory copied itself to memory and then hadn't reached a login after seven
 minutes, which is why hop refuses it.
 
-NixOS 26.11 hasn't been started from hop's partition in a VM. Its two initrds in the graphical ISO were checked,
-each zstd-compressed: decompressed, patched and compressed again, then decompressed with an independent decoder. One
-595-byte `*-initrd-fstab` entry was rewritten, the archive kept its size, and every other entry was byte for byte the
-same.
-
 The installer's choices weren't clicked by a person. Unattended settings stand in for them, except on Debian and Omarchy,
 and the words in the steps come from the installer's own strings or source. The installers were also shown fewer disks or
 choices than a PC would give them. **No real PC has done this.** hop's screens for it have been seen on a real Windows, as below, but only up to the ERASE screen.
@@ -332,6 +327,42 @@ disk wasn't tried, and both are still refused there. The runs are
 [41551488195](https://github.com/Arjun-Ingole/hop/actions/runs/41551488195) and
 [41554439860](https://github.com/Arjun-Ingole/hop/actions/runs/41554439860).
 
+## NixOS next to Windows, in a virtual PC
+
+[51821849692](https://github.com/Arjun-Ingole/hop/actions/runs/51821849692), with the same harness as Debian and CachyOS, the real
+26.11 graphical ISO by its checksum, a 100 MB EFI partition, 8 GB of memory and Secure Boot off. hop's 40 GB is laid out as `New-LinuxSpace`
+does it: `LINUXBOOT`, 1 GB and marked as an EFI partition, then `LINUXROOT`. Its Calamares was clicked as the steps say.
+
+- **The live system starts from hop's partition.** The firmware started hop's own copy of NixOS's GRUB, and `/iso` was `HOPINSTALL`, as vfat.
+  Calamares opened by itself, and its list shows both partitions by their labels.
+- **It installs** in about four minutes, with the internet. `LINUXROOT` was replaced by ext4, and `LINUXBOOT` got systemd-boot, a 14 MB kernel
+  and a 29 MB initrd.
+- **It starts.** The firmware started `Linux Boot Manager` from `LINUXBOOT`. Its journal has `Reached target Graphical Interface`, and a
+  screenshot shows the login screen. It did so again once `HOPINSTALL` was removed as Windows removes it. Nobody logged in.
+- **Windows' side stayed as it was:** the stand-in C:, the reserved and recovery partitions and `HOPINSTALL` byte for byte, and every
+  file on Windows' EFI partition, with nothing new there.
+
+Not covered: a real Windows on the same disk, a real PC, its Plasma session, its newer kernel, and other desktops than GNOME.
+
+`tests/Probe-VirtualDisks.ps1` makes and undoes that layout on a real Windows, in
+[51819720740](https://github.com/Arjun-Ingole/hop/actions/runs/51819720740): Windows marks `LINUXBOOT`, still finds it by label, removes it again with
+Undo, and leaves it once there are files in it.
+
+## Fedora KDE next to Windows, in a virtual PC
+
+[51829403780](https://github.com/Arjun-Ingole/hop/actions/runs/51829403780), with `tools/vm/anaconda/anacondavm.py`, the real Fedora KDE 45 ISO by its
+checksum, a 100 MB EFI partition, 8 GB of memory and Secure Boot off. Its real installer was clicked as the steps say, which is also the first
+time **Share disk with other operating systems** has been seen through to the end.
+
+- **It installs.** It named Windows, warned that `/boot/efi` is under 500 MiB, and went on after a second **Next**. It made a 2 GB ext4 `/boot` and
+  btrfs in hop's 40 GB.
+- **It starts.** The firmware started `Fedora` from `\EFI\fedora\shimx64.efi`, the journal has `Reached target graphical.target`, and a screenshot
+  shows its first-start setup, **Welcome to Plasma Desktop**. Nobody went through that setup, so the desktop itself wasn't seen.
+- **Windows' side stayed as it was:** the stand-in C:, the reserved and recovery partitions, `HOPINSTALL` and Windows' own files on the EFI
+  partition, byte for byte. As every Fedora does, it replaced the fallback loader `\EFI\Boot\bootx64.efi` with its own.
+
+Not covered: Secure Boot on, a real Windows on the same disk, and a real PC. Its loader and kernel are signed as Fedora Workstation's are.
+
 ## Shrinking from outside Windows
 
 `.github/workflows/shrink.yml` builds hop's shrink tool in a Fedora container and tests it three ways. See
@@ -458,7 +489,7 @@ Note which of these you ran in your pull request. Anything touching disks or boo
 - [ ] Click **Later**, then restart Windows yourself: Windows starts, not the installer
 - [ ] Turn on Controlled Folder Access: making partitions still works, or the error explains why
 - [ ] Zorin OS or any Linux Mint next to Windows: click through the steps yourself, press **Restart Now**, and check Windows still starts
-- [ ] NixOS next to Windows: its GRUB menu lists NixOS, the live system finds the ISO, and Calamares installs it
+- [ ] NixOS and Fedora KDE next to Windows on a real PC: install, start both systems, then remove the installer in hop
 - [ ] Those on a second disk: refused before anything changes, with the reason
 - [ ] Plug in a USB stick with an Ubuntu ISO written to it: warned before starting, refused at restart
 - [ ] Click Cancel as "Making room" begins: either it cancels with the disk untouched, or the install carries on

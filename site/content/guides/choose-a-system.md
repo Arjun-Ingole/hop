@@ -10,7 +10,7 @@ They all run the same kinds of apps, and you can undo and try another, so don't 
 
 ## Feels like Windows
 
-**Linux Mint** or **Zorin OS**. A taskbar at the bottom, a start menu, few surprises. Zorin looks more modern out of the box.
+**Linux Mint** or **Zorin OS**. A taskbar at the bottom, a start menu, few surprises. Zorin looks more modern out of the box. **Fedora KDE** has the same layout with newer apps and far more settings to play with.
 
 ## Feels like a Mac
 
@@ -28,7 +28,7 @@ Most of these run Steam, and Steam runs many Windows games. Games with strict an
 
 ## Newest everything
 
-**Fedora Workstation**, or **Ultramarine**, which is Fedora with more set up for you.
+**Fedora Workstation**, or **Ultramarine**, which is Fedora with more set up for you. **Fedora KDE** is Fedora with a Windows-like desktop.
 
 ## Never changes
 
@@ -36,7 +36,7 @@ Most of these run Steam, and Steam runs many Windows games. Games with strict an
 
 ## Build your own
 
-**Arch Linux** starts at a text prompt and you build up from there. **Omarchy** is Arch with a keyboard-driven desktop already set up. Both need Secure Boot off. Not for beginners.
+**Arch Linux** starts at a text prompt and you build up from there. **Omarchy** is Arch with a keyboard-driven desktop already set up. **NixOS** is set up from one file you edit, so you can copy your whole system to another PC or go back to how it was yesterday. All three need Secure Boot off. Not for beginners.
 
 ## Older PC
 
@@ -56,8 +56,8 @@ When a system says **Needs Secure Boot off**, it will only start once you've tur
 
 | | Systems |
 | --- | --- |
-| **Needs Secure Boot off** | Arch, CachyOS, Omarchy, Pop!_OS |
-| **Can't go on a second disk yet** | Debian, CachyOS, Linux Mint (all three), Zorin OS, Omarchy |
+| **Needs Secure Boot off** | Arch, CachyOS, NixOS, Omarchy, Pop!_OS |
+| **Can't go on a second disk yet** | Debian, CachyOS, NixOS, Fedora KDE, Linux Mint (all three), Zorin OS, Omarchy |
 | **Needs BitLocker fully off** | Omarchy |
 | **Can replace Windows** | Ubuntu, Xubuntu, Ubuntu Budgie, Ubuntu Cinnamon, Edubuntu, Ubuntu Studio, Zorin OS, Fedora Workstation, Ultramarine, elementary OS, Debian, Arch, Omarchy |
 

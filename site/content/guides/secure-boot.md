@@ -4,7 +4,7 @@ summary: Which systems need it off, and how to turn it off.
 group: During the install
 order: 5
 ---
-Most systems work with Secure Boot on. Only **Arch, CachyOS, Omarchy and Pop!_OS** need it off, and hop walks you through it.
+Most systems work with Secure Boot on. Only **Arch, CachyOS, NixOS, Omarchy and Pop!_OS** need it off, and hop walks you through it.
 
 Secure Boot is a PC setting that only starts software signed by someone the PC trusts. It's on by default on most PCs.
 
@@ -12,7 +12,7 @@ Secure Boot is a PC setting that only starts software signed by someone the PC t
 
 **No,** for Ubuntu and its flavours, elementary OS, Linux Mint, Zorin OS, Debian, Fedora and Ultramarine. They're signed.
 
-**Yes,** for Arch, CachyOS, Omarchy and Pop!_OS. In hop's list they say **Needs Secure Boot off** while it's on.
+**Yes,** for Arch, CachyOS, NixOS, Omarchy and Pop!_OS. In hop's list they say **Needs Secure Boot off** while it's on.
 
 ## How to turn it off
 

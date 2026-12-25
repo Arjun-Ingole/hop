@@ -250,6 +250,8 @@
   };
   STEPS.zorin = STEPS['mint-cinnamon'] = STEPS['mint-xfce'] = STEPS['mint-mate'] = STEPS.mint;
   STEPS.ultramarine = STEPS.fedora;
+  STEPS['fedora-kde'] = ['In the Welcome Center window, click <b>Install to Hard Drive</b>.', ...STEPS.fedora.slice(1)];
+  STEPS.nixos = ['The installer opens by itself. Choose <b>Manual partitioning</b>.', 'Edit <b>LINUXROOT</b>: format it as <b>ext4</b>, mounted at <b>/</b>.', 'Edit <b>LINUXBOOT</b>: keep it, mounted at <b>/boot</b>.'];
   const readySteps = $('#ready-steps'), copyBtn = $('#ready-copy');
   readyHook = () => {
     const { system, gb } = hero;
@@ -276,7 +278,7 @@
     [/^Linux Mint .*Xfce/i, 'mint-xfce'], [/^Linux Mint .*MATE/i, 'mint-mate'], [/^Linux Mint/i, 'mint-cinnamon'],
     [/^Zorin/i, 'zorin'], [/^elementary/i, 'elementary'], [/^Pop[_!]?OS/i, 'pop'], [/^Lubuntu/i, 'lubuntu'], [/^Xubuntu/i, 'xubuntu'],
     [/^Edubuntu/i, 'edubuntu'], [/^Ubuntu[- ]Unity/i, 'ubuntu-unity'], [/^Ubuntu[- ]Budgie/i, 'ubuntu-budgie'], [/^Ubuntu[- ]Cinnamon/i, 'ubuntucinnamon'],
-    [/^Ubuntu[- ]Studio/i, 'ubuntustudio'], [/^Ubuntu[ -]\d/i, 'ubuntu'], [/^(d-live|Debian)/i, 'debian'], [/^Fedora/i, 'fedora'],
+    [/^Ubuntu[- ]Studio/i, 'ubuntustudio'], [/^Ubuntu[ -]\d/i, 'ubuntu'], [/^(d-live|Debian)/i, 'debian'], [/^Fedora-KDE/i, 'fedora-kde'], [/^Fedora/i, 'fedora'], [/^nixos-graphical/i, 'nixos'],
     [/^(Ultramarine|UM-)/i, 'ultramarine'], [/^OMARCHY/i, 'omarchy'], [/^CACHYOS/i, 'cachyos'], [/^ARCH_\d{6}/, 'arch'],
   ];
   const drop = $('#drop'), dropInput = $('#drop-input'), dropTitle = $('#drop-title'), dropText = $('#drop-text');

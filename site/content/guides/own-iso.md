@@ -19,7 +19,7 @@ An ISO is the single file a Linux system comes in, the same one you'd put on a U
 
 hop looks inside the ISO, not just at its name. So a file you renamed to `mint.iso` still gets Linux Mint's own steps.
 
-It recognises Linux Mint (all three editions), Zorin OS, elementary OS, Pop!_OS, Ubuntu and its flavours, Debian, Fedora Workstation, Ultramarine, Arch, CachyOS and Omarchy, as long as the ISO says plainly which it is.
+It recognises Linux Mint (all three editions), Zorin OS, elementary OS, Pop!_OS, Ubuntu and its flavours, Debian, Fedora Workstation, Fedora KDE, Ultramarine, Arch, CachyOS, NixOS and Omarchy, as long as the ISO says plainly which it is.
 
 Once it knows, it checks everything it would check for that system: Secure Boot, which disk, the size, and BitLocker. This happens before anything on the disk changes.
 
@@ -34,7 +34,8 @@ If it isn't Ubuntu-style, hop says so and stops. Nothing has changed at that poi
 - **Kubuntu.** Its ISO holds a file over 4 GB, which the installer partition (FAT32) can't hold.
 - **Lubuntu and Ubuntu Unity.** Recognised, but refused for now, as in the list.
 - **Replacing Windows.** That's only offered with hop's own download.
-- **Other Fedora editions, such as KDE.** hop only knows Fedora Workstation and Ultramarine's GNOME edition so far.
+- **Other Fedora editions.** hop only knows Fedora Workstation, Fedora KDE and Ultramarine's GNOME edition so far.
+- **NixOS's minimal ISO.** hop needs the graphical one.
 - **An ISO without the usual startup file.** hop needs `\EFI\BOOT\BOOTX64.EFI` in it, and says so if it isn't there.
 
 ## Good to know
