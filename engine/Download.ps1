@@ -120,9 +120,9 @@ function Resolve-Download($Distro) {
             # Fedora's own list has beta releases too, whose version isn't a plain number.
             $best = @(Get-WebText 'https://fedoraproject.org/releases.json' | ConvertFrom-Json) |
                 ForEach-Object { $_ } |
-                Where-Object { $_.variant -eq 'Workstation' -and $_.arch -eq 'x86_64' -and $_.version -match '^\d+$' -and $_.link -like '*.iso' } |
+                Where-Object { $_.variant -eq $Distro.Edition -and $_.arch -eq 'x86_64' -and $_.version -match '^\d+$' -and $_.link -like '*.iso' } |
                 Sort-Object { [int]$_.version } -Descending | Select-Object -First 1
-            if (-not $best) { throw 'Could not find Fedora Workstation in the list on fedoraproject.org.' }
+            if (-not $best) { throw "Could not find $($Distro.Name) in the list on fedoraproject.org." }
             if ("$($best.sha256)" -notmatch '^[0-9a-fA-F]{64}$') { throw 'Could not find the checksum for the Fedora ISO.' }
             return New-Download $best.link $best.sha256 ([int64]$best.size)
         }

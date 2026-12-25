@@ -191,6 +191,8 @@ function Test-RemovalRenumbersLinux($ToRemove, [int]$Disk) {
 # A partition kept for Linux's sake, emptied and named so hop never takes it for its own again. Says its letter, if it has one.
 function Clear-KeptPartition($Partition) {
     $format = if ((Get-VolumeOf $Partition).FileSystemType -eq 'exFAT') { 'exFAT' } else { 'FAT32' }
+    # Windows won't format one marked as an EFI partition, which NixOS's LINUXBOOT is.
+    if ($Partition.GptType -eq $EspType) { Set-Partition -DiskNumber $Partition.DiskNumber -PartitionNumber $Partition.PartitionNumber -GptType $BasicDataType }
     Format-NewPartition $Partition $format $SharedLabel
     try { Get-DriveLetter $Partition } catch { $null }
 }
@@ -203,6 +205,8 @@ function Remove-PartitionAt([int]$DiskNumber, [int64]$Offset) {
     $partition = Get-PartitionAt $DiskNumber $Offset
     if (-not $partition) { return }
     if ($partition.IsSystem -or $partition.IsBoot) { throw "Refusing to remove partition $($partition.PartitionNumber): Windows needs it to start." }
+    # Windows protects anything marked as an EFI partition, hop's own too.
+    if ($partition.GptType -eq $EspType) { Remove-PartitionByGuid $partition.Guid $DiskNumber; return }
     Remove-Partition -DiskNumber $DiskNumber -PartitionNumber $partition.PartitionNumber -Confirm:$false
 }
 
@@ -238,7 +242,7 @@ function Set-PartitionOnline($Partition) {
     Get-Partition -DiskNumber $Partition.DiskNumber -PartitionNumber $Partition.PartitionNumber
 }
 
-function New-LinuxSpace($Plan, [string]$Strategy, $State) {
+function New-LinuxSpace($Plan, [string]$Strategy, $State, [switch]$OwnEsp) {
     if ($Plan.Shrink) {
         $letter = if ($Plan.Letter) { $Plan.Letter } else { 'C' }
         $what = if ($letter -eq $env:SystemDrive.TrimEnd(':')) { 'Windows' } else { "drive $letter`:" }
@@ -264,6 +268,8 @@ function New-LinuxSpace($Plan, [string]$Strategy, $State) {
         $boot = New-RecordedPartition $Plan $State 'boot' $Plan.FreeStart 1GB
         Format-NewPartition $boot FAT32 $BootLabel
         Remove-DriveLetter $boot
+        # Only now: Windows won't format one that's already marked, or give it a letter.
+        if ($OwnEsp) { Set-Partition -DiskNumber $boot.DiskNumber -PartitionNumber $boot.PartitionNumber -GptType $EspType }
 
         $root = New-RecordedPartition $Plan $State 'root' ($Plan.FreeStart + 1GB) ([int64]($Plan.LinuxGB - 1) * 1GB)
         # A placeholder file system: it gives the partition a recognisable label in the

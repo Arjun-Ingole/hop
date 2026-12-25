@@ -139,19 +139,22 @@ function Find-OtherSystem([int]$Disk) {
     $microsoft = @($entries | Where-Object { $_.Path -like '\EFI\Microsoft\*' } | ForEach-Object { $_.PartitionGuid })
     $windowsEsp = try { (Get-WindowsEsp).Guid } catch { $null }
     $own = @($partitions | Where-Object { $_.GptType -eq $EspType -and $_.Guid -ne $windowsEsp -and $_.Guid -notin $microsoft } | ForEach-Object { $_.Guid })
+    # The one hop made for this Linux, by its name: it goes too, even if the firmware has lost the entry that starts it.
+    # An empty one belongs to a setup of hop's that isn't finished.
+    $made = @($partitions | Where-Object { $own -contains $_.Guid -and (Get-VolumeOf $_).FileSystemLabel -eq $BootLabel -and -not (Test-EmptyPartition $_) } | ForEach-Object { $_.Guid })
     $others = @($entries | Where-Object { $_.PartitionGuid -and $_.Path -and $_.Path -notlike '\EFI\Microsoft\*' -and $_.Description -notmatch $EntryPattern })
 
     $shared = @($others | Where-Object { $_.PartitionGuid -eq $windowsEsp -and $_.Path -match $LinuxLoaderPattern })
     $owned = @(Get-OwnedEspFolders @($shared | ForEach-Object { Get-EspFolderName $_.Path } | Where-Object { $_ } | Sort-Object -Unique) $linux $Disk)
     $boot = @($others | Where-Object {
-            $removing -contains $_.PartitionGuid -or ($own -contains $_.PartitionGuid -and $_.Path -match $LinuxLoaderPattern) -or
+            $removing -contains $_.PartitionGuid -or $made -contains $_.PartitionGuid -or ($own -contains $_.PartitionGuid -and $_.Path -match $LinuxLoaderPattern) -or
             ($_.PartitionGuid -eq $windowsEsp -and $_.Path -match $LinuxLoaderPattern -and $owned -contains (Get-EspFolderName $_.Path))
         })
     $kept = @($shared | Where-Object { $owned -notcontains (Get-EspFolderName $_.Path) } | ForEach-Object { $_.Description } | Select-Object -Unique)
 
     # Only when Windows' own EFI partition is known for certain, so it can never be picked.
     $esps = if (-not $microsoft.Count) { @() } else {
-        @($partitions | Where-Object { $own -contains $_.Guid -and ($boot | Where-Object PartitionGuid -eq $_.Guid) })
+        @($partitions | Where-Object { $own -contains $_.Guid -and ($made -contains $_.Guid -or ($boot | Where-Object PartitionGuid -eq $_.Guid)) })
     }
 
     $name = ($boot | Select-Object -First 1).Description

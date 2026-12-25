@@ -128,7 +128,7 @@ function Get-Steps($Distro, [int]$LinuxGB, $Place) {
     $diskText = "$($Place.DiskName) ($($Place.DiskGB) GB)"
     if ($Distro.Steps) {
         $rootMB = [string][int64][math]::Floor(([int64]$LinuxGB - 1) * 1GB / 1000000)
-        $steps = @($own.Steps | ForEach-Object { $_.Replace('{GB}', [string]$LinuxGB).Replace('{ROOTMB}', $rootMB).Replace('{DISK}', $diskText) })
+        $steps = @($own.Steps | ForEach-Object { $_.Replace('{GB}', [string]$LinuxGB).Replace('{ROOTMB}', $rootMB).Replace('{ROOTGB}', [string]($LinuxGB - 1)).Replace('{BOOT}', $BootLabel).Replace('{ROOT}', $RootLabel).Replace('{DISK}', $diskText) })
     } elseif ($Distro.Strategy -eq 'prepared') {
         $steps = @(
             "Pick your language and keyboard, then choose **$($Distro.Mode)**."

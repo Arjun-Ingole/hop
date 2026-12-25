@@ -106,7 +106,7 @@ function Invoke-Install([string]$DistroId, [string]$IsoPath, [int]$LinuxGB, [str
         $state.BitLockerPaused = Suspend-BitLockerForSetup
         Disable-FastStartup
         Save-State $state
-        $installer = New-LinuxSpace $plan $strategy $state | Select-Object -Last 1
+        $installer = New-LinuxSpace $plan $strategy $state -OwnEsp:$distro.OwnEsp | Select-Object -Last 1
         $state.AlongsideOk = if ($FullDisk) { $null } else { try { Test-AlongsideFindsLinux $plan } catch { $null } }
         Save-State $state
         Restore-RoomSettings
@@ -122,7 +122,6 @@ function Invoke-Install([string]$DistroId, [string]$IsoPath, [int]$LinuxGB, [str
             Remove-DriveLetter $live
         }
         Update-BootConfig $distro "$letter`:\" -FullDisk:$FullDisk
-        if ($distro.Kind -eq 'nixos') { Update-NixosInitrd "$letter`:\" }
         if ($FullDisk -and -not (Test-FullDiskConfig $distro "$letter`:\")) {
             throw "hop couldn't change $($distro.Name)'s startup menu to let go of the disk."
         }
@@ -447,7 +446,6 @@ function Invoke-Cleanup([switch]$InstallerOnly) {
     try {
         Use-Esp {
             param($root)
-            Restore-EspGrubRedirect $root
             foreach ($name in $EspFolders) {
                 $folder = Join-Path $root $name
                 if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force; Write-Log "Removed \$name." }
