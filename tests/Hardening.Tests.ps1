@@ -655,6 +655,17 @@ Describe 'What a crash leaves' {
         Should -Invoke New-Partition -Times 3
         @($state.Partitions).Role | Should -Be @('boot', 'root', 'installer')
     }
+    It 'marks LINUXBOOT as an EFI partition only for a system with its own, and only once it''s formatted' {
+        Mock New-Partition { [pscustomobject]@{ DiskNumber = 0; PartitionNumber = 5; Offset = $Offset; Size = $Size } }
+        $script:order = @()
+        Mock Format-NewPartition { $script:order += "format $Label" }
+        Mock Set-Partition { $script:order += "mark $PartitionNumber $GptType" }
+        [void](New-LinuxSpace $plan 'prepared' $state -OwnEsp)
+        ($script:order | Select-Object -First 2) -join ',' | Should -Be "format LINUXBOOT,mark 5 $EspType"
+        [void](New-LinuxSpace $plan 'prepared' $state)
+        [void](New-LinuxSpace $plan 'freespace' $state -OwnEsp)
+        Should -Invoke Set-Partition -Times 1 -Exactly
+    }
     It 'keeps what Windows really made, if it differs from the plan' {
         Mock New-Partition { [pscustomobject]@{ Offset = $Offset + 1MB; Size = $Size - 1MB } }
         [void](New-LinuxSpace $plan 'freespace' $state)

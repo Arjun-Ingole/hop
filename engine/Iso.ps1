@@ -54,9 +54,12 @@ function Get-LiveGB([int64]$Bytes) { if ($Bytes) { [int][math]::Ceiling(($Bytes 
 # differently, or their installer asks different things, so their names alone don't make them that system.
 function Get-UnknownIsoReason([string]$Root) {
     if (Test-Path -LiteralPath (Join-Path $Root 'LiveOS\squashfs.img')) {
-        return 'This looks like a Fedora-based ISO that hop hasn''t learned yet. Of those, it knows Fedora Workstation and Ultramarine''s GNOME edition. Nothing has been changed. Pick one of them from the list.'
+        return 'This looks like a Fedora-based ISO that hop hasn''t learned yet. Of those, it knows Fedora Workstation, Fedora KDE and Ultramarine''s GNOME edition. Nothing has been changed. Pick one of them from the list.'
     }
-    'This ISO is not an Ubuntu-style live system. hop can use your own ISO of an Ubuntu-based system, or of Omarchy, Arch, CachyOS, Fedora Workstation, Ultramarine, Debian or NixOS. Otherwise pick the system from the list.'
+    if (Test-Path -LiteralPath (Join-Path $Root 'nix-store.squashfs')) {
+        return 'This looks like NixOS''s minimal ISO, which starts at a text console. hop needs the graphical one. Nothing has been changed. Pick NixOS from the list, and hop downloads the right one.'
+    }
+    'This ISO is not an Ubuntu-style live system. hop can use your own ISO of an Ubuntu-based system, or of Omarchy, Arch, CachyOS, Fedora Workstation or KDE, Ultramarine, Debian or NixOS. Otherwise pick the system from the list.'
 }
 
 function Read-Iso([string]$Path, $Distro, $Hold = $null) {
@@ -172,7 +175,7 @@ function Find-IsoDistroId([string]$Root, [string]$VolumeLabel = '') {
     } elseif (Test-Path -LiteralPath (Join-Path $Root 'LiveOS\squashfs.img')) {
         # Dracut's systems name their live image in the boot menu, as root=live:LABEL=.
         $menu = "$(& $read 'EFI\BOOT\grub.cfg')$(& $read 'boot\grub2\grub.cfg')$(& $read 'boot\grub\grub.cfg')"
-        if ($menu -match 'LABEL=Fedora-WS-Live') { $id = 'fedora' } elseif ($menu -match 'LABEL=(?:Ultramarine|UM-\w+-Live)') { $id = 'ultramarine' }
+        if ($menu -match 'LABEL=Fedora-WS-Live') { $id = 'fedora' } elseif ($menu -match 'LABEL=Fedora-KDE-Live') { $id = 'fedora-kde' } elseif ($menu -match 'LABEL=(?:Ultramarine|UM-\w+-Live)') { $id = 'ultramarine' }
     } elseif (Test-Path -LiteralPath (Join-Path $Root 'arch\x86_64\airootfs.sfs')) {
         # Omarchy 4.5 has its root image. Omarchy 4.0 and CachyOS are known by the name their ISOs give themselves.
         if (Test-Path -LiteralPath (Join-Path $Root $OmarchyRootImage)) { $id = 'omarchy' }
@@ -180,8 +183,9 @@ function Find-IsoDistroId([string]$Root, [string]$VolumeLabel = '') {
         elseif ($VolumeLabel -match '^CACHYOS') { $id = 'cachyos' }
         elseif ($VolumeLabel -match '^ARCH_\d{6}$') { $id = 'arch' }
     } elseif ((Test-Path -LiteralPath (Join-Path $Root 'EFI\nixos-installer-image')) -and (Test-Path -LiteralPath (Join-Path $Root 'nix-store.squashfs')) -and (Test-Path -LiteralPath (Join-Path $Root 'version.txt'))) {
-        $id = 'nixos'
-    } elseif ($VolumeLabel -match '^nixos-graphical-' -and (Test-Path -LiteralPath (Join-Path $Root 'version.txt'))) {
+        # The minimal ISO has the same files, and only a text console.
+        if ($VolumeLabel -notmatch '^nixos-minimal') { $id = 'nixos' }
+    } elseif ($VolumeLabel -match '^nixos-graphical' -and (Test-Path -LiteralPath (Join-Path $Root 'version.txt'))) {
         $id = 'nixos'
     }
     if ($id -and (Get-Catalog | Where-Object Id -eq $id)) { $id }

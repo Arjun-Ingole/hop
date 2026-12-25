@@ -59,7 +59,8 @@ Describe 'Catalog' {
         foreach ($distro in $catalog | Where-Object BootEdits) {
             $distro.BootConfigs | Should -Not -BeNullOrEmpty
             $label = if ($distro.LiveFiles) { $LiveLabel } else { $InstallerLabel }
-            if ($distro.Live) { @($distro.BootEdits.Values)[0] | Should -Match "=$label(\s|$)" }
+            # NixOS's names a file of hop's, and that has the label in it.
+            if ($distro.Live) { ((@($distro.BootEdits.Values)[0], ($distro.BootFiles.Values -join ' ')) -join ' ') | Should -Match "[=/]$label(\s|$)" }
         }
     }
     It 'stops casper making a partition for everything that starts with it, including a chosen ISO' {
@@ -134,6 +135,16 @@ Describe 'Resolve-Download' {
         $download.Url | Should -Be 'https://x/44.iso'
         $download.Sha256 | Should -Be ('f' * 64)
         $download.Size | Should -Be 2851612672
+    }
+    It 'picks Fedora KDE from the same list' {
+        Mock Get-WebText {
+            ConvertTo-Json @(
+                [pscustomobject]@{ version = '45'; arch = 'x86_64'; variant = 'Workstation'; link = 'https://x/ws.iso'; sha256 = ('a' * 64); size = '1' }
+                [pscustomobject]@{ version = '45'; arch = 'x86_64'; variant = 'KDE'; link = 'https://x/kde.iso'; sha256 = ('b' * 64); size = '2' })
+        } -ParameterFilter { $Url -eq 'https://fedoraproject.org/releases.json' }
+        $download = Resolve-Download (Get-Catalog | Where-Object Id -eq 'fedora-kde')
+        $download.Url | Should -Be 'https://x/kde.iso'
+        $download.Sha256 | Should -Be ('b' * 64)
     }
     It 'stops when Fedora''s list has no checksum for it, and doesn''t go on without one' {
         Mock Get-WebText { ConvertTo-Json @([pscustomobject]@{ version = '44'; arch = 'x86_64'; variant = 'Workstation'; link = 'https://x/44.iso'; size = '2851612672' }) }
@@ -824,7 +835,7 @@ menuentry "Omarchy (x86_64, ${archiso_platform})" --id 'archlinux' {
         Set-Content "$iso\boot\grub\grub.cfg" 'linux /k-${unknown} quiet'
         Get-IsoKernelPath $iso | Should -Be "$iso\k-`${unknown}"
     }
-    It 'reads NixOS''s menu, which is on the EFI partition''s own path' {
+    It 'reads NixOS''s menu, which is in EFI/BOOT' {
         New-Item -ItemType Directory -Path "$iso\EFI\BOOT" -Force | Out-Null
         Set-Content "$iso\EFI\BOOT\grub.cfg" "menuentry 'NixOS' {`n  linux /boot/nix/store/aaa-linux-6.18.68/kernel`n  initrd /boot/nix/store/bbb-initrd-linux-6.18.68/initrd`n}"
         Get-IsoKernelPath $iso | Should -Be "$iso\boot\nix\store\aaa-linux-6.18.68\kernel"
@@ -1368,17 +1379,6 @@ Describe 'Invoke-Cleanup' {
         @($script:cleared).Count | Should -Be 0
         (@($Sync.CleanupProblems) -join ' ') | Should -BeLike "*8 GB installer partition holds Linux's boot loader*"
     }
-    It 'puts back the GRUB menu NixOS read, before removing hop''s folder from the EFI partition' {
-        $esp = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Path "$esp\EFI\BOOT" -Force | Out-Null
-        [IO.File]::WriteAllText("$esp\EFI\BOOT\grub.cfg", "original nixos menu`n")
-        Mock Use-Esp { & $Action $esp }
-        Install-EspGrubRedirect (Get-Catalog | Where-Object Id -eq 'nixos') $esp
-        Mock Test-LinuxInstalled { $false }
-        Invoke-Cleanup
-        [IO.File]::ReadAllText("$esp\EFI\BOOT\grub.cfg") | Should -BeExactly "original nixos menu`n"
-        "$esp\EFI\hop" | Should -Not -Exist
-    }
     It 'takes it, and the entries that start from it, once no Linux is left to start (issue #21)' {
         Mock Test-LinuxInstalled { $false }
         Mock Test-LinuxStays { $false }
@@ -1523,6 +1523,21 @@ Describe 'Removing one Linux when another shares Windows'' EFI partition' {
         Mock Get-OtherSystem { [pscustomobject]@{ Name = 'Pond'; Entries = @(); Kept = @(); Selection = 'a=1,b=2'; Partitions = @([pscustomobject]@{ Guid = 'b'; DiskNumber = 0; Size = [int64]2 }) } }
         { Remove-OtherSystem 'a=1' } | Should -Throw '*changed*'
         Should -Invoke Remove-PartitionByGuid -Times 0
+    }
+    It 'takes the startup partition hop made for it, even with no entry left that starts it, unless it''s empty' {
+        Mock Get-Partition {
+            [pscustomobject]@{ Guid = '{esp}'; DiskNumber = 0; GptType = $EspType; Size = [int64]100MB; Offset = [int64]1MB }
+            [pscustomobject]@{ Guid = '{linuxboot}'; DiskNumber = 0; GptType = $EspType; Size = [int64]1GB; Offset = [int64]199GB }
+            [pscustomobject]@{ Guid = '{someones}'; DiskNumber = 0; GptType = $EspType; Size = [int64]1GB; Offset = [int64]300GB }
+            [pscustomobject]@{ Guid = '{pond}'; DiskNumber = 0; GptType = $linuxType; Size = [int64]40GB; Offset = [int64]200GB }
+        }
+        Mock Get-BootEntries { [pscustomobject]@{ Number = 0; Description = 'Windows Boot Manager'; PartitionGuid = '{esp}'; Path = '\EFI\Microsoft\Boot\bootmgfw.efi' } }
+        # Windows' own is never taken, whatever it's called.
+        Mock Get-VolumeOf { [pscustomobject]@{ FileSystemLabel = $(if ($Partition.Guid -in '{esp}', '{linuxboot}') { 'LINUXBOOT' } else { 'EFI' }) } }
+        Mock Test-EmptyPartition { $false }
+        @((Find-OtherSystem 0).Partitions).Guid | Should -Be @('{pond}', '{linuxboot}')
+        Mock Test-EmptyPartition { $true }
+        @((Find-OtherSystem 0).Partitions).Guid | Should -Be @('{pond}')
     }
     It 'lists every partition Remove would delete, whatever system is named' {
         Set-Content "$esp\EFI\pond\grub.cfg" "search.fs_uuid 11111111-1111-1111-1111-111111111111 root hd0,gpt3"
@@ -1863,7 +1878,7 @@ Describe 'Rolling back a partition over old data' {
 Describe 'Your own copy of a system hop knows' {
     It 'starts <file> as <id>' -ForEach @(
         @{ file = 'omarchy-4.0.6.iso'; id = 'omarchy' }, @{ file = 'archlinux-2026.10.01-x86_64.iso'; id = 'arch' }, @{ file = 'cachyos-desktop-linux-260809.iso'; id = 'cachyos' },
-        @{ file = 'Fedora-Workstation-Live-44.iso'; id = 'fedora' }, @{ file = 'debian-live-13.7.0-amd64-gnome.iso'; id = 'debian' }
+        @{ file = 'Fedora-Workstation-Live-44.iso'; id = 'fedora' }, @{ file = 'Fedora-KDE-Desktop-Live-45-1.4.x86_64.iso'; id = 'fedora-kde' }, @{ file = 'nixos-graphical-26.11.3468.a70507a5bf7d-x86_64-linux.iso'; id = 'nixos' }, @{ file = 'debian-live-13.7.0-amd64-gnome.iso'; id = 'debian' }
     ) { (Get-Distro 'custom' "D:\isos\$file").Id | Should -Be $id }
     It 'gives someone''s own <file> the route its installer needs' -ForEach @(
         @{ file = 'linuxmint-22.3-cinnamon-64bit.iso'; id = 'mint-cinnamon' }, @{ file = 'linuxmint-22.3-xfce-64bit.iso'; id = 'mint-xfce' },
@@ -2079,6 +2094,31 @@ Describe 'Remove-PartitionAt' {
     It 'keeps the recovery partition when numbers shift during a clean-up' {
         foreach ($offset in [int64]100GB, [int64]101GB, [int64]160GB) { Remove-PartitionAt 0 $offset }
         (@($layout | ForEach-Object { $_.Name }) -join ',') | Should -Be 'windows,recovery'
+    }
+    It 'takes the mark off one it keeps before formatting it, and leaves the others'' type alone' {
+        $script:order = @()
+        Mock Get-VolumeOf { [pscustomobject]@{ FileSystemType = 'FAT32' } }
+        Mock Set-Partition { $script:order += "type $GptType" }
+        Mock Format-NewPartition { $script:order += "format $Label" }
+        Mock Get-DriveLetter { 'E' }
+        Clear-KeptPartition ([pscustomobject]@{ DiskNumber = 0; PartitionNumber = 5; GptType = $EspType }) | Should -Be 'E'
+        $script:order -join ',' | Should -Be "type $BasicDataType,format $SharedLabel"
+        [void](Clear-KeptPartition ([pscustomobject]@{ DiskNumber = 0; PartitionNumber = 5; GptType = $BasicDataType }))
+        Should -Invoke Set-Partition -Times 1 -Exactly
+    }
+    It 'removes one marked as an EFI partition by its ID, because Windows protects those' {
+        ($layout | Where-Object Name -eq 'boot') | Add-Member -NotePropertyMembers @{ GptType = $EspType; Guid = '{linuxboot}' }
+        Mock Remove-PartitionByGuid { }
+        Remove-PartitionAt 0 ([int64]100GB)
+        Should -Invoke Remove-PartitionByGuid -Times 1 -Exactly -ParameterFilter { $Guid -eq '{linuxboot}' -and $DiskNumber -eq 0 }
+        $layout.Count | Should -Be 5
+    }
+    It 'still refuses one Windows starts from, whatever it''s marked as' {
+        ($layout | Where-Object Name -eq 'boot') | Add-Member -NotePropertyMembers @{ GptType = $EspType; Guid = '{esp}' }
+        ($layout | Where-Object Name -eq 'boot').IsSystem = $true
+        Mock Remove-PartitionByGuid { }
+        { Remove-PartitionAt 0 ([int64]100GB) } | Should -Throw '*Refusing to remove*'
+        Should -Invoke Remove-PartitionByGuid -Times 0
     }
     It 'does nothing when the partition has already gone' {
         Remove-PartitionAt 0 ([int64]500GB)
@@ -2428,8 +2468,9 @@ Describe 'Get-Steps' {
     It 'warns against wiping the drive, and gives the size, on every system with its own steps' {
         foreach ($distro in Get-Catalog | Where-Object Steps) {
             $steps = (Get-Steps $distro 60).Steps -join ' '
-            $steps | Should -BeLike '*60 GB*'
-            $steps | Should -Not -BeLike '*{GB}*'
+            # NixOS's shows the one Linux goes in, which is what's left after 1 GB for starting up.
+            $steps | Should -BeLike $(if ($distro.OwnEsp) { '*59 GB*' } else { '*60 GB*' })
+            $steps | Should -Not -Match '\{[A-Z]+\}'
             $steps | Should -Match "Don't (choose|change)"
         }
     }
@@ -2437,6 +2478,11 @@ Describe 'Get-Steps' {
         foreach ($id in 'fedora', 'ultramarine') {
             ((Get-Steps (Get-Catalog | Where-Object Id -eq $id) 60).Steps -join ' ') | Should -BeLike '*Share disk with other operating systems*Use entire disk*'
         }
+    }
+    It 'opens Fedora KDE''s installer from its own welcome window, and goes on as Fedora' {
+        $kde = (Get-Steps (Get-Catalog | Where-Object Id -eq 'fedora-kde') 60).Steps
+        $kde[0] | Should -BeLike '*Welcome Center*Install to Hard Drive*language*'
+        ($kde | Select-Object -Skip 1) | Should -Be ((Get-Steps (Get-Catalog | Where-Object Id -eq 'fedora') 60).Steps | Select-Object -Skip 2)
     }
     It 'needs no Terminal for Fedora and Ultramarine, and explains the warning about the EFI partition' {
         foreach ($id in 'fedora', 'ultramarine') {
@@ -2569,7 +2615,7 @@ Describe 'Systems whose installer can''t use free space on its own disk' {
         $engine = New-Object Hop.Engine
         try {
             (@($engine.GetCatalog() | Where-Object Refused | ForEach-Object { $_.Id } | Sort-Object) -join ',') | Should -Be (@(@($ubiquity | Where-Object { $_ -notin $UbiquityProven }) + @('cachyos', 'debian', 'lubuntu', 'ubuntu-unity' | Where-Object { $_ -notin $CalamaresProven }) | Sort-Object) -join ',')
-            @($engine.GetCatalog() | Where-Object WindowsDiskOnly | ForEach-Object { $_.Id } | Sort-Object) | Should -Be @(@('cachyos', 'debian', 'nixos') + $UbiquityProven | Sort-Object)
+            @($engine.GetCatalog() | Where-Object WindowsDiskOnly | ForEach-Object { $_.Id } | Sort-Object) | Should -Be @(@('cachyos', 'debian', 'fedora-kde', 'nixos') + $UbiquityProven | Sort-Object)
         } finally { $engine.Dispose() }
     }
 }
@@ -2583,7 +2629,7 @@ Describe 'Get-EspLinuxMB' {
         Get-EspLinuxMB (Get-Catalog | Where-Object Id -eq $id) $true | Should -Be 25
         Get-EspLinuxMB (Get-Catalog | Where-Object Id -eq $id) $false | Should -Be 0
     }
-    It 'asks <id> for what its installer was seen adding, and a little more' -ForEach @(@{ id = 'cachyos'; mb = 4 }, @{ id = 'debian'; mb = 8 }, @{ id = 'nixos'; mb = 48 }) {
+    It 'asks <id> for what its installer was seen adding, and a little more' -ForEach @(@{ id = 'cachyos'; mb = 4 }, @{ id = 'debian'; mb = 8 }) {
         Get-EspLinuxMB (Get-Catalog | Where-Object Id -eq $id) $true | Should -Be $mb
     }
     It 'asks for nothing for a system that says nothing' {
@@ -3169,6 +3215,11 @@ Describe 'Someone''s own ISO, known by what''s on it' {
         Add-IsoFile 'EFI\BOOT\grub.cfg' 'linux /images/pxeboot/vmlinuz root=live:LABEL=Fedora-WS-Live-44-1-1 rd.live.image quiet'
         Find-IsoDistroId $root | Should -Be 'fedora'
     }
+    It 'knows Fedora KDE from Fedora Workstation' {
+        Add-IsoFile 'LiveOS\squashfs.img'
+        Add-IsoFile 'EFI\BOOT\grub.cfg' 'linux /images/pxeboot/vmlinuz root=live:CDLABEL=Fedora-KDE-Live-45 rd.live.image quiet'
+        Find-IsoDistroId $root | Should -Be 'fedora-kde'
+    }
     It 'knows Ultramarine from its grub menu and short CDLABEL' {
         Add-IsoFile 'LiveOS\squashfs.img'
         Add-IsoFile 'boot\grub\grub.cfg' 'linux /boot/vmlinuz root=live:CDLABEL=UM-Gn-Live-Anaconda rd.live.image'
@@ -3219,13 +3270,20 @@ Describe 'NixOS' {
         $page = '<a href="https://channels.nixos.org/nixos-26.05/latest-nixos-graphical-x86_64-linux.iso.sha256">26.05</a>' +
             '<a href="https://channels.nixos.org/nixos-26.11/latest-nixos-graphical-x86_64-linux.iso.sha256">26.11</a>'
     }
-    It 'is a graphical install whose GRUB reads the EFI partition''s own menu' {
+    It 'gets its own startup partition, and only next to Windows on its disk' {
         $nixos.SecureBootOff | Should -BeTrue
-        $nixos.GrubDir | Should -Be 'EFI/BOOT'
-        $nixos.EspGrub | Should -Be 'EFI\BOOT\grub.cfg'
-        $nixos.BootConfigs | Should -Be @('EFI/BOOT/grub.cfg')
-        $nixos.Steps | Should -Not -BeNullOrEmpty
+        $nixos.Strategy | Should -Be 'prepared'
+        $nixos.OwnEsp | Should -BeTrue
+        $nixos.EspLinuxMB | Should -Be 0
         $nixos.SecondDisk | Should -BeNullOrEmpty
+        $nixos.FullDisk | Should -BeNullOrEmpty
+        @(Get-Catalog | Where-Object OwnEsp).Id | Should -Be @('nixos')
+    }
+    It 'names the partitions hop makes, with their sizes, and never Windows'' EFI partition' {
+        $steps = (Get-Steps $nixos 60).Steps -join ' '
+        $steps | Should -BeLike '*LINUXROOT*59 GB*Format*ext4*/***LINUXBOOT*1 GB*Keep*/boot**'
+        $steps | Should -Not -BeLike '*/boot/efi*'
+        $steps | Should -Not -Match '\{[A-Z]+\}'
     }
     It 'downloads the newest stable release its download page names, from its release folder' {
         Mock Get-WebText { $page } -ParameterFilter { $Url -eq 'https://nixos.org/download/' }
@@ -3259,6 +3317,17 @@ Describe 'NixOS' {
         }
         Find-IsoDistroId $root | Should -Be 'nixos'
     }
+    It 'doesn''t take the minimal ISO for it, and says which one it needs' {
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        foreach ($relative in 'EFI/nixos-installer-image', 'nix-store.squashfs', 'version.txt') {
+            New-Item -ItemType Directory -Path (Split-Path (Join-Path $root $relative) -Parent) -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $root $relative) 'x'
+        }
+        Find-IsoDistroId $root 'nixos-minimal-26.11-x86_64' | Should -BeNullOrEmpty
+        # What Windows reads can be cut short.
+        Find-IsoDistroId $root 'nixos-graphical-' | Should -Be 'nixos'
+        Get-UnknownIsoReason $root | Should -BeLike '*minimal ISO*graphical one*'
+    }
     It 'knows its own ISO by its volume label, with version.txt' {
         $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $root | Out-Null
@@ -3272,196 +3341,57 @@ Describe 'NixOS' {
     }
 }
 
-Describe 'NixOS on the EFI system partition' {
-    BeforeEach {
-        $esp = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Path "$esp\EFI\BOOT" -Force | Out-Null
-        [IO.File]::WriteAllText("$esp\EFI\BOOT\grub.cfg", "original nixos menu`n")
+Describe 'NixOS''s live system' {
+    BeforeAll {
         $nixos = Get-Catalog | Where-Object Id -eq 'nixos'
-    }
-    It 'points the menu its GRUB reads at the installer partition, keeping the original' {
-        Install-EspGrubRedirect $nixos $esp
-        $text = [IO.File]::ReadAllText("$esp\EFI\BOOT\grub.cfg")
-        $text | Should -BeLike "# hop installer*"
-        $text | Should -BeLike "*search --no-floppy --label --set=root $InstallerLabel*"
-        $text | Should -BeLike "*set prefix=(`$root)/EFI/BOOT*"
-        $text | Should -BeLike '*configfile $prefix/grub.cfg*'
-        [IO.File]::ReadAllText("$esp\EFI\hop\esp-grub.bak") | Should -BeExactly "original nixos menu`n"
-        [IO.File]::ReadAllText("$esp\EFI\hop\esp-grub.txt").Trim() | Should -Be 'EFI\BOOT\grub.cfg'
-    }
-    It 'keeps the original as it was when it runs again, as Register-Installer does' {
-        Install-EspGrubRedirect $nixos $esp
-        Install-EspGrubRedirect $nixos $esp
-        [IO.File]::ReadAllText("$esp\EFI\hop\esp-grub.bak") | Should -BeExactly "original nixos menu`n"
-        ([IO.File]::ReadAllText("$esp\EFI\BOOT\grub.cfg") -split "`r?`n" | Where-Object { $_ -eq '# hop installer' }).Count | Should -Be 1
-    }
-    It 'puts the original back' {
-        Install-EspGrubRedirect $nixos $esp
-        Restore-EspGrubRedirect $esp
-        [IO.File]::ReadAllText("$esp\EFI\BOOT\grub.cfg") | Should -BeExactly "original nixos menu`n"
-        "$esp\EFI\hop\esp-grub.bak" | Should -Not -Exist
-        "$esp\EFI\hop\esp-grub.txt" | Should -Not -Exist
-    }
-    It 'removes hop''s menu when there was nothing there before' {
-        Remove-Item "$esp\EFI\BOOT\grub.cfg"
-        Install-EspGrubRedirect $nixos $esp
-        Restore-EspGrubRedirect $esp
-        "$esp\EFI\BOOT\grub.cfg" | Should -Not -Exist
-    }
-    It 'leaves a menu someone else wrote since alone' {
-        Install-EspGrubRedirect $nixos $esp
-        [IO.File]::WriteAllText("$esp\EFI\BOOT\grub.cfg", 'another system')
-        Restore-EspGrubRedirect $esp
-        [IO.File]::ReadAllText("$esp\EFI\BOOT\grub.cfg") | Should -BeExactly 'another system'
-    }
-    It 'does nothing for a system that doesn''t read a fixed path' {
-        Install-EspGrubRedirect (Get-Catalog | Where-Object Id -eq 'ubuntu') $esp
-        "$esp\EFI\hop" | Should -Not -Exist
-        [IO.File]::ReadAllText("$esp\EFI\BOOT\grub.cfg") | Should -BeExactly "original nixos menu`n"
-    }
-}
-
-Describe 'NixOS''s initrd' {
-    BeforeAll {
-        # One newc cpio entry: a 110-byte header, the name and its NUL, then the data, each padded to 4 bytes.
-        function New-NewcEntry([string]$Name, [byte[]]$Data = @()) {
-            $nameBytes = [Text.Encoding]::ASCII.GetBytes($Name + [char]0)
-            $header = '070701' + (@(
-                    '00000000'; '000081A4'; '00000000'; '00000000'; '00000001'; '00000000'
-                    $Data.Length.ToString('X8'); '00000000'; '00000000'; '00000000'; '00000000'
-                    $nameBytes.Length.ToString('X8'); '00000000') -join '')
-            $bytes = [Collections.Generic.List[byte]]::new()
-            $bytes.AddRange([Text.Encoding]::ASCII.GetBytes($header))
-            $bytes.AddRange($nameBytes)
-            while ($bytes.Count % 4) { $bytes.Add(0) }
-            $bytes.AddRange($Data)
-            while ($bytes.Count % 4) { $bytes.Add(0) }
-            ,$bytes.ToArray()
-        }
-        function Join-Bytes {
-            $all = [Collections.Generic.List[byte]]::new()
-            foreach ($part in $args) { $all.AddRange([byte[]]$part) }
-            ,$all.ToArray()
-        }
-        # Two concatenated newc archives, as NixOS has hundreds: the fstab entry, another file, a trailer,
-        # zero padding, then a second archive.
-        function New-TestInitrd([string]$Path, [string]$FstabText, [int]$Padding = 0) {
-            $bytes = Join-Bytes `
-                (New-NewcEntry 'nix/store/aaa-initrd-fstab' ([Text.Encoding]::GetEncoding(28591).GetBytes($FstabText))) `
-                (New-NewcEntry 'nix/store/bbb-other' ([Text.Encoding]::ASCII.GetBytes('hop-keeps-this'))) `
-                (New-NewcEntry 'TRAILER!!!') `
-                ([byte[]]::new($Padding)) `
-                (New-NewcEntry 'nix/store/ccc-second-archive') `
-                (New-NewcEntry 'TRAILER!!!')
-            [IO.File]::WriteAllBytes($Path, $bytes)
-        }
-        $fstabText = @(
-            'tmpfs / tmpfs x-initrd.mount,mode=0755 0 0'
-            '/dev/disk/by-label/nixos-graphical-26.11-x86_64 /iso iso9660 x-initrd.mount 0 0'
-            'tmpfs /nix/.rw-store tmpfs x-initrd.mount,mode=0755 0 0'
-            '') -join "`n"
-    }
-    BeforeEach { $path = Join-Path $TestDrive ([guid]::NewGuid().ToString('N')) }
-
-    It 'points its live ISO mount at the installer partition, same size, everything else as it was, with <padding> zero bytes between archives' -ForEach @(@{ padding = 0 }, @{ padding = 4 }) {
-        $oldLine = '/dev/disk/by-label/nixos-graphical-26.11-x86_64 /iso iso9660 x-initrd.mount 0 0'
-        $newLine = "/dev/disk/by-label/$InstallerLabel /iso vfat x-initrd.mount 0 0"
-        New-TestInitrd $path $fstabText $padding
-        $before = [IO.File]::ReadAllBytes($path)
-        $beforeText = [Text.Encoding]::GetEncoding(28591).GetString($before)
-        $markerAt = $beforeText.IndexOf('hop-keeps-this')
-        Update-NixosInitrdFile $path | Should -BeTrue
-        $after = [IO.File]::ReadAllBytes($path)
-        $after.Length | Should -Be $before.Length
-        $text = [Text.Encoding]::GetEncoding(28591).GetString($after)
-        $text | Should -Not -BeLike '*nixos-graphical-26.11-x86_64*'
-        $text.IndexOf('hop-keeps-this') | Should -Be $markerAt
-        [Text.Encoding]::ASCII.GetString($after, $markerAt, 'hop-keeps-this'.Length) | Should -Be 'hop-keeps-this'
-        # The new line is shorter, and newlines at the end fill the old entry's place, so every offset stays.
-        $lineAt = $text.IndexOf($newLine)
-        $lineAt | Should -BeGreaterThan 0
-        $text.Substring($lineAt, $newLine.Length) | Should -BeExactly $newLine
-        $expected = $fstabText.Replace($oldLine, $newLine) + [string]::new([char]10, $oldLine.Length - $newLine.Length)
-        $text.Contains($expected) | Should -BeTrue
-    }
-    It 'changes nothing the second time' {
-        New-TestInitrd $path $fstabText
-        Update-NixosInitrdFile $path | Should -BeTrue
-        $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
-        Update-NixosInitrdFile $path | Should -BeFalse
-        (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash | Should -Be $hash
-    }
-    It 'does the same through the zstd compression NixOS uses' {
-        New-TestInitrd $path $fstabText
-        [IO.File]::WriteAllBytes($path, [Hop.Zstd]::Compress([IO.File]::ReadAllBytes($path)))
-        Update-NixosInitrdFile $path | Should -BeTrue
-        Update-NixosInitrdFile $path | Should -BeFalse
-        $text = [Text.Encoding]::GetEncoding(28591).GetString([Hop.Zstd]::Decompress([IO.File]::ReadAllBytes($path)))
-        $text | Should -BeLike "*/dev/disk/by-label/$InstallerLabel /iso vfat x-initrd.mount 0 0*"
-        $text | Should -Not -BeLike '*nixos-graphical-26.11-x86_64*'
-        $text.IndexOf('hop-keeps-this') | Should -BeGreaterThan 0
-    }
-    It 'stops when the fstab has no live ISO mount line hop knows' {
-        New-TestInitrd $path "/dev/disk/by-label/some-other /iso ext4 defaults 0 0`n"
-        { Update-NixosInitrdFile $path } | Should -Throw '*fstab entry*'
-    }
-    It 'stops when there is no fstab entry at all' {
-        [IO.File]::WriteAllBytes($path, (Join-Bytes (New-NewcEntry 'nix/store/bbb-other' ([Text.Encoding]::ASCII.GetBytes('x'))) (New-NewcEntry 'TRAILER!!!')))
-        { Update-NixosInitrdFile $path } | Should -Throw '*no fstab entry*'
-    }
-    It 'stops on a damaged archive' {
-        [IO.File]::WriteAllBytes($path, [Text.Encoding]::ASCII.GetBytes('not a cpio archive at all, but long enough to have a header...'))
-        { Update-NixosInitrdFile $path } | Should -Throw '*archive header*'
-    }
-}
-
-Describe 'Update-NixosInitrd' {
-    BeforeAll {
-        function New-NewcEntry([string]$Name, [byte[]]$Data = @()) {
-            $nameBytes = [Text.Encoding]::ASCII.GetBytes($Name + [char]0)
-            $header = '070701' + (@(
-                    '00000000'; '000081A4'; '00000000'; '00000000'; '00000001'; '00000000'
-                    $Data.Length.ToString('X8'); '00000000'; '00000000'; '00000000'; '00000000'
-                    $nameBytes.Length.ToString('X8'); '00000000') -join '')
-            $bytes = [Collections.Generic.List[byte]]::new()
-            $bytes.AddRange([Text.Encoding]::ASCII.GetBytes($header))
-            $bytes.AddRange($nameBytes)
-            while ($bytes.Count % 4) { $bytes.Add(0) }
-            $bytes.AddRange($Data)
-            while ($bytes.Count % 4) { $bytes.Add(0) }
-            ,$bytes.ToArray()
-        }
-        function Join-Bytes {
-            $all = [Collections.Generic.List[byte]]::new()
-            foreach ($part in $args) { $all.AddRange([byte[]]$part) }
-            ,$all.ToArray()
-        }
-        function New-TestInitrd([string]$Path, [string]$FstabText) {
-            [IO.File]::WriteAllBytes($Path, (Join-Bytes `
-                (New-NewcEntry 'nix/store/aaa-initrd-fstab' ([Text.Encoding]::GetEncoding(28591).GetBytes($FstabText))) `
-                (New-NewcEntry 'TRAILER!!!')))
-        }
-        $fstabText = "/dev/disk/by-label/nixos-graphical-26.11-x86_64 /iso iso9660 x-initrd.mount 0 0`n"
+        # As in the 26.11 ISO.
+        $menu = "search --set=root --file /EFI/nixos-installer-image`nset theme=(`$root)/EFI/BOOT/grub-theme/theme.txt`nmenuentry 'NixOS' {`n  linux /boot//nix/store/aaa-linux/bzImage `${isoboot} init=/nix/store/bbb/init root=fstab splash`n  initrd /boot//nix/store/ccc-initrd-linux/initrd`n}`n"
+        $drop = 'newc:etc/systemd/system.control/sysroot-iso.mount.d/hop.conf:/EFI/BOOT/hop-iso.conf'
+        function New-Loader([string]$Text) { [Text.Encoding]::ASCII.GetBytes("MZ code`0" + $Text + "`0`0`0`0`0`0`0more") }
     }
     BeforeEach {
         $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Path "$root\EFI\BOOT", "$root\boot\nix\store\aaa-initrd-linux-1", "$root\boot\nix\store\bbb-initrd-linux-2" -Force | Out-Null
-        New-TestInitrd "$root\boot\nix\store\aaa-initrd-linux-1\initrd" $fstabText
-        New-TestInitrd "$root\boot\nix\store\bbb-initrd-linux-2\initrd" $fstabText
-        # The menu can name the store path itself, which is the initrd file.
-        New-TestInitrd "$root\boot\nix\store\ccc-initrd-linux-3" $fstabText
-        [IO.File]::WriteAllText("$root\EFI\BOOT\grub.cfg", "menuentry 'NixOS' {`n  initrd /boot/nix/store/aaa-initrd-linux-1/initrd`n  initrd /boot/nix/store/aaa-initrd-linux-1/initrd`n}`n")
+        New-Item -ItemType Directory -Path "$root/EFI/BOOT" -Force | Out-Null
+        [IO.File]::WriteAllText("$root/EFI/BOOT/grub.cfg", $menu)
+        [IO.File]::WriteAllBytes("$root/EFI/BOOT/BOOTX64.EFI", (New-Loader '(,gpt2)/EFI/BOOT'))
     }
-    It 'updates each initrd the menu names, once, and counts them' {
-        Update-NixosInitrd $root | Should -Be 1
-        Update-NixosInitrd $root | Should -Be 0
+    It 'hands the initrd a file that says where the ISO''s files are, however often it runs' {
+        Update-BootConfig $nixos $root
+        $once = [IO.File]::ReadAllText("$root/EFI/BOOT/grub.cfg")
+        Update-BootConfig $nixos $root
+        $text = [IO.File]::ReadAllText("$root/EFI/BOOT/grub.cfg")
+        $text | Should -BeExactly $once
+        $text | Should -BeLike "*  initrd /boot//nix/store/ccc-initrd-linux/initrd $drop`n}*"
+        $text | Should -BeLike "search --no-floppy --label --set=root $InstallerLabel`n*"
+        $text | Should -Not -BeLike '*nixos-installer-image*'
+        [IO.File]::ReadAllText("$root/EFI/BOOT/hop-iso.conf") | Should -BeExactly "[Mount]`nWhat=/dev/disk/by-label/$InstallerLabel`nType=vfat`n"
     }
-    It 'finds them in the boot store when there is no menu, as a folder with initrd or as the file itself' {
-        Remove-Item "$root\EFI\BOOT\grub.cfg"
-        Update-NixosInitrd $root | Should -Be 3
+    It 'knows this menu and this GRUB, and not ones without what it changes' {
+        Test-BootConfigKnown $nixos $root | Should -BeTrue
+        [IO.File]::WriteAllBytes("$root/EFI/BOOT/BOOTX64.EFI", (New-Loader '/boot/grub'))
+        Test-BootConfigKnown $nixos $root | Should -BeFalse
+        [IO.File]::WriteAllBytes("$root/EFI/BOOT/BOOTX64.EFI", (New-Loader '/EFI/BOOT'))
+        [IO.File]::WriteAllText("$root/EFI/BOOT/grub.cfg", "linux /x`nconfigfile /other.cfg`n")
+        Test-BootConfigKnown $nixos $root | Should -BeFalse
     }
-    It 'stops when the menu names an initrd that isn''t there' {
-        Remove-Item "$root\boot\nix\store\aaa-initrd-linux-1" -Recurse
-        { Update-NixosInitrd $root } | Should -Throw "*isn't on the installer partition*"
+    It 'finds the folder in a GRUB only when it''s there once, with its end' {
+        Find-GrubPrefix (New-Loader 'x/EFI/BOOT') '/EFI/BOOT' | Should -Be 9
+        Find-GrubPrefix (New-Loader "/EFI/BOOT`0/EFI/BOOT") '/EFI/BOOT' | Should -BeNullOrEmpty
+        Find-GrubPrefix (New-Loader '/EFI/BOOT/grub.cfg') '/EFI/BOOT' | Should -BeNullOrEmpty
+        Find-GrubPrefix (New-Loader 'nothing') '/EFI/BOOT' | Should -BeNullOrEmpty
+    }
+    It 'makes its own copy of that GRUB read \EFI\hop, and leaves the rest of it and the ISO''s as they were' {
+        $folder = "$root/esp/EFI/hop"
+        $before = [IO.File]::ReadAllBytes("$root/EFI/BOOT/BOOTX64.EFI")
+        Copy-EspLoader $nixos "$root/EFI/BOOT" $folder
+        $after = [IO.File]::ReadAllBytes("$folder/BOOTX64.EFI")
+        [Text.Encoding]::ASCII.GetString($after) | Should -BeExactly ([Text.Encoding]::ASCII.GetString($before).Replace('/EFI/BOOT', "/EFI/hop`0"))
+        [IO.File]::ReadAllBytes("$root/EFI/BOOT/BOOTX64.EFI") | Should -Be $before
+        [IO.File]::ReadAllText("$folder/grub.cfg") | Should -BeLike "search --no-floppy --label --set=root $InstallerLabel*prefix=(`$root)/EFI/BOOT*"
+        @(Get-ChildItem $folder | ForEach-Object { $_.Name } | Sort-Object) | Should -Be @('BOOTX64.EFI', 'grub.cfg')
+    }
+    It 'stops at a GRUB it doesn''t know rather than leave one that can''t start' {
+        [IO.File]::WriteAllBytes("$root/EFI/BOOT/BOOTX64.EFI", (New-Loader '/boot/grub'))
+        { Copy-EspLoader $nixos "$root/EFI/BOOT" "$root/esp/EFI/hop" } | Should -Throw '*boot loader isn''t one hop knows*'
     }
 }

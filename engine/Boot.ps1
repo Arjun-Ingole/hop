@@ -193,6 +193,7 @@ function Get-EditedBootConfig($Distro, [string]$Text, [switch]$FullDisk) {
 # live system at the installer partition, or stops casper taking Linux's space, so hop can't do without it.
 # A new release could change this, and it's better found before the disk changes.
 function Test-BootConfigKnown($Distro, [string]$Root, [switch]$FullDisk) {
+    if ($Distro.GrubPrefix -and $null -eq (Find-GrubPrefix ([IO.File]::ReadAllBytes((Join-Path $Root 'EFI/BOOT/BOOTX64.EFI'))) $Distro.GrubPrefix)) { return $false }
     $known = -not $Distro.BootEdits
     if ($Distro.BootEdits) {
         $first = @($Distro.BootEdits.Keys)[0]
@@ -224,6 +225,9 @@ function Test-FullDiskConfig($Distro, [string]$Root) {
 # signatures of programs, so this is safe with Secure Boot.
 # With -FullDisk it also asks the live system to copy itself to memory, per the catalog.
 function Update-BootConfig($Distro, [string]$Root, [switch]$FullDisk) {
+    if ($Distro.BootFiles) {
+        foreach ($file in $Distro.BootFiles.GetEnumerator()) { [IO.File]::WriteAllText((Join-Path $Root $file.Key), $file.Value, [Text.Encoding]::ASCII) }
+    }
     if (-not $Distro.BootEdits -and -not $FullDisk) { return }
     foreach ($file in @(Get-BootConfigFiles $Distro $Root -FullDisk:$FullDisk)) {
         $text = Read-BootConfig $file.FullName
@@ -234,6 +238,27 @@ function Update-BootConfig($Distro, [string]$Root, [switch]$FullDisk) {
         [IO.File]::WriteAllBytes($file.FullName, [Text.Encoding]::GetEncoding(28591).GetBytes($edited))
         Write-Log "Changed $($file.Name) for starting from the installer partition."
     }
+}
+
+# Where in a GRUB the folder it reads its menu from is written, as text with room after it, or nothing unless it's there
+# exactly once. NixOS's says /EFI/BOOT, on whichever partition it started from. On Windows' EFI partition that's the
+# folder of the PC's own fallback loader, which isn't hop's to write in, so hop's copy looks in \EFI\hop instead.
+function Find-GrubPrefix([byte[]]$Bytes, [string]$Prefix) {
+    $text = [Text.Encoding]::GetEncoding(28591).GetString($Bytes)
+    $at = $text.IndexOf("$Prefix`0", [StringComparison]::Ordinal)
+    if ($at -lt 0 -or $text.IndexOf("$Prefix`0", $at + 1, [StringComparison]::Ordinal) -ge 0) { return }
+    $at
+}
+
+# The same length or shorter, so nothing else in the file moves. Only for a system that needs Secure Boot off anyway.
+function Set-GrubPrefix([string]$Path, [string]$Prefix) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    $at = Find-GrubPrefix $bytes $Prefix
+    $own = '/' + ($EspFolder -replace '\\', '/')
+    if ($null -eq $at -or $own.Length -gt $Prefix.Length) { throw "This system's boot loader isn't one hop knows, so it couldn't start from the installer partition." }
+    [Text.Encoding]::ASCII.GetBytes($own.PadRight($Prefix.Length, [char]0)).CopyTo($bytes, $at)
+    (Get-Item -LiteralPath $Path -Force).IsReadOnly = $false
+    [IO.File]::WriteAllBytes($Path, $bytes)
 }
 
 # What goes in grub.cfg next to the boot loader, which is how it finds the installer partition.
@@ -248,60 +273,6 @@ function Get-EspGrubConfig($Distro) {
         'search --no-floppy --file --set=root /.disk/info'
         'set prefix=($root)/boot/grub'
         'configfile $prefix/grub.cfg')
-}
-
-# NixOS's GRUB reads \EFI\BOOT\grub.cfg on the EFI partition, not the config hop writes
-# elsewhere. So that file is pointed at the installer partition too, and whatever was
-# there is kept as \EFI\hop\esp-grub.bak, for Undo to put back.
-function Install-EspGrubRedirect($Distro, [string]$Root) {
-    if (-not $Distro.EspGrub) { return }
-    $relative = $Distro.EspGrub -replace '/', '\'
-    $target = Join-Path $Root $relative
-    $folder = Join-Path $Root $EspFolder
-    $backup = Join-Path $folder 'esp-grub.bak'
-    $record = Join-Path $folder 'esp-grub.txt'
-    New-Item -ItemType Directory -Path $folder -Force | Out-Null
-    if (Test-Path -LiteralPath $target) {
-        $existing = [IO.File]::ReadAllText($target)
-        $ours = $existing.StartsWith($EspGrubMarker)
-        if (-not $ours -and -not (Test-Path -LiteralPath $backup)) {
-            Copy-Item -LiteralPath $target -Destination $backup -Force
-            Write-Log "Kept the original \$relative as \$EspFolder\esp-grub.bak."
-        }
-    }
-    if (Test-Path -LiteralPath $target) { (Get-Item -LiteralPath $target -Force).IsReadOnly = $false }
-    New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force | Out-Null
-    $text = (@($EspGrubMarker) + (Get-EspGrubConfig $Distro)) -join "`r`n"
-    [IO.File]::WriteAllText($target, $text + "`r`n", [Text.Encoding]::ASCII)
-    [IO.File]::WriteAllText($record, $relative + "`r`n", [Text.Encoding]::ASCII)
-    Write-Log "Pointed \$relative on the EFI system partition at the installer partition."
-}
-
-function Restore-EspGrubRedirect([string]$Root) {
-    $folder = Join-Path $Root $EspFolder
-    $record = Join-Path $folder 'esp-grub.txt'
-    $backup = Join-Path $folder 'esp-grub.bak'
-    if (-not (Test-Path -LiteralPath $record)) { return }
-    $relative = ([IO.File]::ReadAllText($record)).Trim().TrimStart('\')
-    $safe = $relative -and $relative -notmatch '(^|\\)\.\.(\\|$)' -and $relative -notmatch ':'
-    if ($safe) {
-        $target = Join-Path $Root $relative
-        if (Test-Path -LiteralPath $target) {
-            $existing = [IO.File]::ReadAllText($target)
-            if ($existing.StartsWith($EspGrubMarker)) {
-                (Get-Item -LiteralPath $target -Force).IsReadOnly = $false
-                if (Test-Path -LiteralPath $backup) {
-                    Move-Item -LiteralPath $backup -Destination $target -Force
-                    Write-Log "Put back the original \$relative on the EFI system partition."
-                } else {
-                    Remove-Item -LiteralPath $target -Force
-                    Write-Log "Removed hop's \$relative from the EFI system partition."
-                }
-            }
-        }
-    }
-    if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Force }
-    Remove-Item -LiteralPath $record -Force
 }
 
 # systemd-boot only reads its menu and kernels from its own partition, and they don't fit on
@@ -323,6 +294,7 @@ function Get-EspShellScript($Distro) {
 # Assert-EspRoom counts the same files. The startup entry starts BOOTX64.EFI, which never loads a 32-bit
 # file such as BOOTIA32.EFI or grubia32.efi, so those stay behind: the partition is small.
 function Get-EspLoaderFiles($Distro, [string]$Source) {
+    if ($Distro -and $Distro.GrubPrefix) { return Get-Item -LiteralPath (Join-Path $Source 'BOOTX64.EFI') -Force }
     if ($Distro -and $Distro.EspShell) { return Get-Item -LiteralPath (Join-Path (Split-Path (Split-Path $Source -Parent) -Parent) $Distro.EspShell) -Force }
     Get-ChildItem -LiteralPath $Source -Force -File | Where-Object { $_.Extension -eq '.efi' -and $_.Name -notmatch 'ia32' }
 }
@@ -336,6 +308,7 @@ function Copy-EspLoader($Distro, [string]$Source, [string]$Folder) {
         return
     }
     Get-EspLoaderFiles $Distro $Source | Copy-Item -Destination $Folder -Force
+    if ($Distro.GrubPrefix) { Set-GrubPrefix (Join-Path $Folder 'BOOTX64.EFI') $Distro.GrubPrefix }
     Set-Content -LiteralPath (Join-Path $Folder 'grub.cfg') -Encoding ASCII -Value (Get-EspGrubConfig $Distro)
 }
 
@@ -378,7 +351,6 @@ function Register-Installer([string]$Name, $Distro) {
             if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
         }
         Copy-EspLoader $Distro $source (Join-Path $root $EspFolder)
-        Install-EspGrubRedirect $Distro $root
     }
     Write-Log "Copied the installer's boot loader to \$EspFolder on the EFI system partition."
 

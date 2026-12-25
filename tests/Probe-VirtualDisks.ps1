@@ -22,6 +22,7 @@ $Sync = [hashtable]::Synchronized(@{ Log = [Collections.ArrayList]::Synchronized
 . (Join-Path $root 'engine\Common.ps1')
 foreach ($module in Get-ChildItem (Join-Path $root 'engine\*.ps1') | Where-Object Name -ne 'Common.ps1') { . $module.FullName }
 [void][Reflection.Assembly]::LoadFrom((Join-Path $root 'bin\Release\hop.exe'))
+$engineDiskpart = ${function:Invoke-Diskpart}   # the probe has its own, below
 $ErrorActionPreference = 'Stop'
 $DefragLimitSeconds = 90
 $Sync.Gate = New-Object Hop.CancelGate
@@ -381,6 +382,43 @@ try {
     Invoke-Cleanup
     Check 'undo: layout is back' ((Get-Layout $a) -eq $beforeA) (Get-Layout $a)
     Check 'undo: data survived' ((Get-TestHash $dLetter) -eq $dHash) ''
+
+    Step 'A2a: a system with its own EFI partition, as NixOS, undo'
+    Reset-Run
+    $probeDiskpart = ${function:Invoke-Diskpart}; $engineDistro = ${function:Get-Distro}
+    ${function:Invoke-Diskpart} = $engineDiskpart
+    function Get-Distro([string]$Id, [string]$IsoPath) { $found = Get-Catalog | Where-Object Id -eq $Id; $found.OwnEsp = $true; $found }
+    Invoke-Install 'elementary' $iso 6 $target ''
+    $own = @(Get-HopPartitions) | Where-Object Label -eq $BootLabel
+    Check 'LINUXBOOT is marked as an EFI partition, and still found by label' ($own.Partition.GptType -eq $EspType) ($own | Out-String)
+    Check 'and only that one, besides Windows''' (@(Storage\Get-Partition -DiskNumber $a | Where-Object GptType -eq $EspType).Count -eq 2) (Get-Layout $a)
+    Check 'it has no letter' (-not $own.Letter -or $own.Letter -eq [char]0) $own.Letter
+    Invoke-Cleanup
+    Check 'undo: layout is back, that one included' ((Get-Layout $a) -eq $beforeA) (Get-Layout $a)
+    Check 'undo: data survived' ((Get-TestHash $dLetter) -eq $dHash) ''
+
+    Step 'A2a2: the same, once Linux has its files there: only the installer goes'
+    Reset-Run
+    Invoke-Install 'elementary' $iso 6 $target ''
+    $shrunk = Storage\Get-Partition -DiskNumber $a | Where-Object { [int64]$_.Offset -eq [int64]$d.Offset }
+    $own = @(Get-HopPartitions) | Where-Object Label -eq $BootLabel
+    & cmd.exe /c mkdir "$(($own.Partition | Storage\Get-Volume).Path)EFI" | Out-Null
+    Invoke-Cleanup -InstallerOnly
+    Check 'its startup partition stays' ($null -ne (Storage\Get-Partition -DiskNumber $a | Where-Object { [int64]$_.Offset -eq [int64]$own.Partition.Offset -and $_.GptType -eq $EspType })) (Get-Layout $a)
+    $after = Storage\Get-Partition -DiskNumber $a | Where-Object { [int64]$_.Offset -eq [int64]$d.Offset }
+    Check 'D: gets the installer''s space' ([int64]$after.Size -gt [int64]$shrunk.Size) "$($after.Size) vs $($shrunk.Size)"
+    # With nothing left on record, what's in it is all that says whose it is.
+    Reset-Run
+    Check 'and it isn''t offered as something hop left behind' (@(Get-HopPartitions | Where-Object Label -eq $BootLabel).Count -eq 0) (@(Get-HopPartitions).Label -join ',')
+    # One hop has to keep, for another Linux's numbers, becomes an ordinary empty drive.
+    Clear-KeptPartition (Get-PartitionAt $a $own.Partition.Offset) | Out-Null
+    $kept = Get-PartitionAt $a $own.Partition.Offset
+    Check 'kept: emptied, renamed and no longer marked' ($kept.GptType -eq $BasicDataType -and (Get-VolumeOf $kept).FileSystemLabel -eq $SharedLabel) "$($kept.GptType) $((Get-VolumeOf $kept).FileSystemLabel)"
+    Remove-PartitionAt $a $own.Partition.Offset
+    foreach ($left in @(Get-HopPartitions)) { Remove-PartitionAt $left.Partition.DiskNumber $left.Partition.Offset }
+    Resize-Partition -DiskNumber $a -PartitionNumber $after.PartitionNumber -Size ([int64]$d.Size)
+    Check 'put back for the next run' ((Get-Layout $a) -eq $beforeA) (Get-Layout $a)
+    ${function:Invoke-Diskpart} = $probeDiskpart; ${function:Get-Distro} = $engineDistro
 
     Step 'A2b: partitions removed by hand, then Clean up'
     Reset-Run

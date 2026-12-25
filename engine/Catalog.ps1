@@ -9,7 +9,7 @@ function New-Entry([string]$Id, [string]$Name, [string]$Note, [string]$Source, [
         Id = $Id; Name = $Name; Version = $null; Note = $Note; Source = $Source; Color = $Color; Logo = $Logo
         Strategy = 'freespace'; SecureBootOff = $false; Kind = $null; Base = $null; Prefix = $null; Edition = $null
         Mode = $null; Alongside = $null; Manual = $null; ManualExtra = $null; Steps = $null
-        Live = $null; LiveFiles = $null; NoBitLocker = $false; MinGB = 0; Notes = $null; BootConfigs = $null; BootEdits = $null; GrubDir = $null; EspGrub = $null; EspShell = $null; EspLinuxMB = 0; FullDisk = $null; SecondDisk = $null; Refused = $null
+        Live = $null; LiveFiles = $null; NoBitLocker = $false; MinGB = 0; Notes = $null; BootConfigs = $null; BootEdits = $null; GrubDir = $null; GrubPrefix = $null; BootFiles = $null; OwnEsp = $false; EspShell = $null; EspLinuxMB = 0; FullDisk = $null; SecondDisk = $null; Refused = $null
     }
     foreach ($key in $More.Keys) { $entry[$key] = $More[$key] }
     [pscustomobject]$entry
@@ -90,6 +90,21 @@ function Get-DracutBoot([string]$GrubDir) {
             'root=live:CDLABEL=\S+' = "root=live:LABEL=$InstallerLabel $release"
             '\s+rd\.live\.check' = ''
             '(?m)^[ \t]*search\s.*$' = "search --no-floppy --label --set=root $InstallerLabel"
+        }
+    }
+}
+
+# NixOS's live system mounts its files from the ISO's own name, which is written inside its initrd. systemd takes a small
+# file that says otherwise, and GRUB can hand the initrd that file as it starts, so nothing is unpacked. It goes in
+# system.control because GRUB makes the folders on the way, and NixOS's /etc/systemd/system is a link, which that would replace.
+function Get-NixosBoot {
+    $menu = 'EFI/BOOT/grub.cfg'
+    @{
+        Live = 'nix-store.squashfs'; GrubDir = 'EFI/BOOT'; GrubPrefix = '/EFI/BOOT'; BootConfigs = @($menu)
+        BootFiles = [ordered]@{ 'EFI/BOOT/hop-iso.conf' = "[Mount]`nWhat=/dev/disk/by-label/$InstallerLabel`nType=vfat`n" }
+        BootEdits = [ordered]@{
+            '(?m)^([ \t]*initrd[ \t]+\S+/initrd)[ \t]*$' = '$1 newc:etc/systemd/system.control/sysroot-iso.mount.d/hop.conf:/EFI/BOOT/hop-iso.conf'
+            '(?m)^([ \t]*)search --set=root --file /EFI/nixos-installer-image[ \t]*$' = "`$1search --no-floppy --label --set=root $InstallerLabel"
         }
     }
 }
@@ -176,9 +191,9 @@ function Get-FullDiskBoot([string]$Family) {
 # BootConfigs and BootEdits: which copied boot files to change, and how (regex = replacement). The first
 #   edit is the one hop can't do without. See Update-BootConfig.
 # GrubDir: where its menu is, when GRUB should find the installer partition by label and not /.disk/info.
-# EspGrub: the GRUB config its boot loader reads at a fixed path on the EFI partition, when that
-#   isn't \EFI\hop\grub.cfg. hop points that file at the installer partition, and keeps whatever
-#   was there as \EFI\hop\esp-grub.bak.
+# GrubPrefix: the folder its GRUB was built to read its menu from, when it looks nowhere else. See Set-GrubPrefix.
+# BootFiles: small text files to add to the installer partition, by path, for BootEdits to point at.
+# OwnEsp: with Strategy 'prepared', LINUXBOOT is marked as an EFI partition, for a system that keeps kernels on its own.
 # EspShell: the ISO's EFI Shell, for a boot loader that can't leave its own partition. See Get-EspShellScript.
 # EspLinuxMB: what its installer adds to the EFI partition, if it doesn't notice running out. Anaconda uses 21 MB, and archinstall's GRUB 16 MB,
 #   Debian's about 5 MB and CachyOS's 168 KB, each also replacing \EFI\Boot\bootx64.efi: see docs/TESTING.md.
@@ -219,7 +234,7 @@ function Get-Catalog {
         'On the welcome screen, choose **Not Now**.'
         'Open the install app from the dock, then pick your language.'
         "Select the drive with the {GB} GB hop set aside and choose **Share disk with other operating systems**."
-        'If it warns that **/boot/efi** is smaller than recommended, carry on: hop has checked there is room.'
+        'If it warns that **/boot/efi** is smaller than recommended, click **Next** again and carry on: hop has checked there is room.'
         "Don't choose **Use entire disk**. The installer is running from this drive.")
     # With only that drive chosen, Anaconda makes a new EFI partition and /boot there, and fills that drive's largest free space.
     $AnacondaSecondDisk = @(
@@ -252,9 +267,13 @@ function Get-Catalog {
                 'If it lists more than one drive, choose **{DISK}**. Leave any other drive alone.'
                 'Click **Install Now**, check that only **{DISK}** is in the list of changes, then click **Continue**.') } })
         New-Entry 'fedora' 'Fedora Workstation' 'Up to date' 'fedoraproject.org' '#51A2DA' 'fedora' ((Get-DracutBoot 'boot/grub2') + @{
-            Kind = 'fedora'; Manual = 'Manual disk configuration'; Steps = $AnacondaSteps
+            Kind = 'fedora'; Edition = 'Workstation'; Manual = 'Manual disk configuration'; Steps = $AnacondaSteps
             FullDisk = (Get-FullDiskBoot 'dracut') + @{ IsoGB = 3; Steps = $AnacondaErase }
             SecondDisk = @{ EspLinuxMB = 0; Steps = $AnacondaSecondDisk; Notes = @("Afterwards this PC starts Fedora, from that disk. Its menu lists Windows too.") } })
+        New-Entry 'fedora-kde' 'Fedora KDE' 'Windows-like, up to date' 'fedoraproject.org' '#1D99F3' 'fedora' ((Get-DracutBoot 'boot/grub2') + @{
+            Kind = 'fedora'; Edition = 'KDE'; Manual = 'Manual disk configuration'
+            Steps = @('In the **Welcome Center** window, click **Install to Hard Drive**, then pick your language.') + @($AnacondaSteps | Select-Object -Skip 2)
+            Notes = @("Its first start opens its own setup, where you make your account: click **Begin Setup**.") })
         New-Entry 'debian' 'Debian' 'Rock solid' 'cdimage.debian.org' '#A80030' 'debian' @{
             Kind = 'debian'; Live = 'live/filesystem.squashfs'; EspLinuxMB = 8; Refused = $(if ('debian' -notin $CalamaresProven) { Get-CalamaresRefusal 'Debian' }); Manual = 'Manual partitioning'; ManualExtra = $EspExtra
             FullDisk = (Get-FullDiskBoot 'liveboot') + @{ IsoGB = 3.6; Steps = @(
@@ -350,20 +369,18 @@ function Get-Catalog {
         New-MintEdition 'mate' 'Linux Mint MATE' 'Traditional'
         New-UbuntuFlavor 'edubuntu' 'Edubuntu' 'For students' '#A30B00' @{ FullDisk = (Get-FullDiskBoot 'casper') + @{ IsoGB = 7.5; Steps = $UbuntuErase } }
         New-UbuntuFlavor 'ubuntustudio' 'Ubuntu Studio' 'For creators' '#009BF9' @{ FullDisk = (Get-FullDiskBoot 'casper') + @{ IsoGB = 7; Steps = $UbuntuErase } }
-        New-Entry 'nixos' 'NixOS' 'NixOS graphical installer' 'nixos.org' '#5277C3' 'nixos' @{
-            Kind = 'nixos'; SecureBootOff = $true; Live = 'nix-store.squashfs'; GrubDir = 'EFI/BOOT'; EspGrub = 'EFI\BOOT\grub.cfg'
-            BootConfigs = @('EFI/BOOT/grub.cfg'); Manual = 'Manual partitioning'; MinGB = 25; EspLinuxMB = 48
+        New-Entry 'nixos' 'NixOS' 'Set up from one file' 'nixos.org' '#5277C3' 'nixos' ((Get-NixosBoot) + @{
+            Kind = 'nixos'; SecureBootOff = $true; Strategy = 'prepared'; Mode = 'Manual partitioning'; OwnEsp = $true
             Steps = @(
-                'Pick your language and keyboard, then click **Next**.'
-                'Fill in your name, username and password. Choose **Graphical** if it asks which NixOS variant to install, then click **Next**.'
-                'At **Partitions**, choose **Manual partitioning** and click **Next**. If it lists several drives, pick the one with the {GB} GB of free space.'
-                'Click the {GB} GB of **Free Space**, then **Create**. Set **File System** to **ext4** and **Mount Point** to **/**, then click **OK**.'
-                'Click {ESP} Then click **Edit**, leave **Content** on **Keep** so it isn''t formatted, set **Mount Point** to **/boot** and click **OK**.'
-                'If it warns that the EFI system partition is smaller than the recommended 1 GiB, click **OK**: hop checked there is room for NixOS''s kernel and first initrd.'
-                'Click **Next**, check **Summary** lists only the new **ext4** partition and the existing **/boot** partition, then click **Install**.'
-                "Don't choose **Erase disk** or change any other partition. The installer is running from this drive.")
-            Notes = @("Afterwards this PC starts NixOS through systemd-boot, which lists **Windows Boot Manager** too. Windows stays in your PC's boot menu.", "NixOS keeps its kernel and initrd on the EFI partition as well, so delete old NixOS generations if an update runs out of room there.")
-        })
+                'The installer opens by itself once the desktop is up. It needs the internet, so connect first: the menu at the top right has Wi-Fi.'
+                'Pick your language, location and keyboard. Fill in your name and password, tick **Use the same password for the administrator account**, then choose a desktop.'
+                'At **Partitions**, choose **Manual partitioning** and click **Next**. If it lists several drives, pick the one with **{BOOT}** and **{ROOT}** on it.'
+                'Click **{ROOT}**, the {ROOTGB} GB one, then **Edit**. Choose **Format**, set **File System** to **ext4** and **Mount Point** to **/**, then click **OK**.'
+                'Click **{BOOT}**, the 1 GB one, then **Edit**. Leave **Content** on **Keep**, set **Mount Point** to **/boot** and click **OK**.'
+                'Click **Next**. The **Summary** says it deletes one partition and makes a new one: that''s the empty **{ROOT}** being replaced. If that''s the only one it deletes, click **Install**.'
+                "Don't choose **Erase disk**. The installer is running from this drive.")
+            Notes = @("Afterwards this PC starts NixOS, and its menu doesn't list Windows. To get to Windows, use your PC's boot menu key.") })
+    )
 }
 
 # Someone's own copy of a system hop knows, for those that don't start the way Ubuntu's do. Named as its project
@@ -374,6 +391,7 @@ function Get-KnownIso([string]$IsoPath) {
         '^archlinux-' { return 'arch' }
         '^cachyos-' { return 'cachyos' }
         '^Fedora-Workstation-' { return 'fedora' }
+        '^Fedora-KDE-Desktop-' { return 'fedora-kde' }
         '^Ultramarine-' { return 'ultramarine' }
         '^debian-live-' { return 'debian' }
         # Their installer can't make partitions on the disk it starts from, so they need hop's own partition.
