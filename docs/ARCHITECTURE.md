@@ -440,8 +440,15 @@ finds exactly what was shown.
 - **ISOs hop downloaded**, from a list it keeps in `downloads.json`. A file that was there before hop is someone's own.
 
 Whose startup files they are is the hard part. With no Linux on any disk, they're all left over. With one, only a folder
-whose `grub.cfg` names a file system ID that no partition has. That needs the ID of every Linux on the PC, so one encrypted,
-unreadable or unplugged disk means hop offers no folders at all. Arch's GRUB has no `grub.cfg` there, so it's never offered then.
+whose `grub.cfg` names a file system ID that no partition has. That needs the ID of every Linux on the PC. So a partition
+counts as a Linux unless its type or first bytes are plainly Windows', and one hop can't identify, such as an encrypted
+one, a whole disk with no partition table or a disk it can't read, means it offers no folders at all. Arch's GRUB has no
+`grub.cfg` there, so it's never offered then.
+
+Nothing is offered unless `BootCurrent` is Windows' own loader on this partition and is in the startup order. Otherwise a boot loader whose
+Linux is long gone could still be what starts Windows. A Linux on a drive that isn't plugged in can't be told from one that's
+gone, so hop says so, and keeps a copy in `C:\ProgramData\hop\old-startup` for 30 days. It offers to put that back once a file
+system the copy names is on the PC.
 
 **An EFI partition with the wrong type.** Windows finds this partition by its GPT type, and the firmware by the startup entry, so a changed type
 leaves a PC that starts but can't open the partition. hop repairs only the one `BootCurrent` names, with Windows' own loader's

@@ -113,6 +113,7 @@ namespace Hop
         public bool StateDiskMissing;   // that setup's disk isn't connected
         public string[] Leftovers;      // what Clean up would delete, in words
         public Leftover OldStartup;     // startup files and entries of a Linux that's gone, or null
+        public Leftover StartupToRestore;   // a copy of cleared startup files whose Linux is here after all, or null
         public Leftover OldDownloads;   // ISOs hop downloaded that are still there, or null
         public bool EspMistyped;        // Windows' startup partition is marked as another kind, so nothing in Windows can open it
         public string Status;           // "ready", "installed", "unsure" (a new Linux partition, but no boot loader), "leftover" or "none"
@@ -365,6 +366,7 @@ namespace Hop
                 Status = Get<string>(info, "Status"),
                 Leftovers = Get<string[]>(info, "Leftovers"),
                 OldStartup = ToLeftover(info, "OldStartup", "MB"),
+                StartupToRestore = ToLeftover(info, "StartupToRestore", "MB"),
                 OldDownloads = ToLeftover(info, "OldDownloads", "GB"),
                 EspMistyped = Get<bool>(info, "EspMistyped"),
                 RoomPhase = Get<string>(info, "RoomPhase"),
@@ -567,6 +569,8 @@ namespace Hop
         public Task RemoveOtherSystemAsync(string selection) => InvokeAsync("Remove-OtherSystem", new Hashtable { ["Selection"] = selection });
 
         public Task RemoveOldStartupAsync(string selection) => InvokeAsync("Remove-OldStartup", new Hashtable { ["Selection"] = selection });
+
+        public Task RestoreOldStartupAsync(string selection) => InvokeAsync("Restore-OldStartup", new Hashtable { ["Selection"] = selection });
 
         public Task RemoveOldDownloadsAsync(string selection) => InvokeAsync("Remove-OldDownloads", new Hashtable { ["Selection"] = selection });
 

@@ -222,6 +222,8 @@ function Remove-OtherSystem([string]$Selection) {
     $other = Get-OtherSystem
     if (-not $other) { throw 'There is no other Linux on this drive.' }
     if ($Selection -cne $other.Selection) { throw 'The Linux partitions on this drive have changed, so nothing was removed. Go back and check the list again.' }
+    # Its startup entries go too, and a change there can make BitLocker ask for the recovery key.
+    [void](Suspend-BitLockerForSetup)
     Set-Status "Removing $($other.Name)..."
     foreach ($name in @($other.Kept)) { if ($name) { Write-Log "Kept the startup entry for $name, which hop can't tie to this Linux." } }
 

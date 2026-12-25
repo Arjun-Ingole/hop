@@ -241,6 +241,7 @@ function Get-StartupInfo {
         RoomTriedLetter = $(try { Get-RoomTriedLetter } catch { $null })
         Other     = $other
         OldStartup = $oldStartup
+        StartupToRestore = $(if ($status -eq 'none') { try { Get-StartupToRestore | Select-Object MB, Items, Selection } catch { Write-Log "Could not look for copies of startup files: $($_.Exception.Message)"; $null } })
         OldDownloads = $(try { Get-OldDownloads | Select-Object GB, Items, Selection } catch { Write-Log "Could not look for old downloads: $($_.Exception.Message)"; $null })
         EspMistyped = [bool]$(try { Find-MistypedEsp } catch { Write-Log "Could not check the EFI partition's type: $($_.Exception.Message)"; $null })
         Status    = $status

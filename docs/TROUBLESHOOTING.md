@@ -47,7 +47,11 @@ keeps its kernels there, which are far bigger than a boot loader, and they stay 
 
 Click **Clear old startup files**, on that screen or at the bottom of the first one. hop lists what belongs to a Linux that's gone
 and clears it. With another Linux installed, it only offers folders whose menu names a file system that isn't on the PC any more,
-because it can't tell whose the rest are. If nothing is offered, the message names the biggest things there.
+because it can't tell whose the rest are. It offers nothing while Windows starts through a Linux boot menu, which may be what starts
+it. If nothing is offered, the message names the biggest things there.
+
+hop keeps a copy for 30 days in `C:\ProgramData\hop\old-startup`. If their Linux turns up, for example on a drive that wasn't
+plugged in, hop offers **Put startup files back**.
 
 ## "Windows' startup partition needs a repair"
 

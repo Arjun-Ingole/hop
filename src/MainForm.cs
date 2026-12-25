@@ -57,6 +57,7 @@ namespace Hop
         Distro prepared;          // what the ready screen is about
         bool busy, installing, working, cancelling, showingLog;
         bool reading;             // what's running only reads the PC, so closing can just stop it
+        const int StopBeforeExitMilliseconds = 3000;
         string closeRefused;      // why hop wouldn't close, which stays on screen during the install
         int screen;               // goes up each time a screen is drawn, so that a late answer can tell it's been replaced
         bool fullDisk;            // set only by typing the word on the last screen of replacing Windows
@@ -302,7 +303,7 @@ namespace Hop
         int HoldScreen()
         {
             busy = reading = true;
-            foreach (var c in new Control[] { sentence, drive, removeAll, removeInstaller, footerLink, secondary, primary }) c.Enabled = false;
+            foreach (var c in new Control[] { sentence, drive, removeAll, removeInstaller, footerLink, stepsLink, secondary, primary }) c.Enabled = false;
             return screen;
         }
 
@@ -357,6 +358,8 @@ namespace Hop
             {
                 StopDownload();
                 RestoreRoomBeforeExit();
+                // Reading the PC can have the EFI partition open, and stopping properly is what takes its letter away again.
+                try { Task.Run(() => engine?.StopAndWait()).Wait(StopBeforeExitMilliseconds); } catch (Exception) { }
                 Environment.Exit(0);
             }
             e.Cancel = true;
