@@ -6,6 +6,22 @@ function Invoke-Bcdedit {
     $output
 }
 
+# Only a partition marked as the EFI system partition, and the one this Windows uses.
+function Add-EspLetter([string]$Letter) {
+    $esp = Get-WindowsEsp
+    # Not a guess from the startup menu: a second Windows, or a cloned disk, has one that looks just the same.
+    if (-not $esp.IsSystem) { throw "Windows doesn't say partition $($esp.PartitionNumber) on disk $($esp.DiskNumber) is the one it starts from." }
+    Add-PartitionAccessPath -DiskNumber $esp.DiskNumber -PartitionNumber $esp.PartitionNumber -AccessPath "$($Letter):\"
+    $esp
+}
+
+# Why it can't be opened, in plain words. Security software is the usual reason, but not the only one.
+function Get-EspTrouble {
+    $marked = try { Find-MistypedEsp } catch { $null }
+    if ($marked) { return "Windows' startup partition is marked as the wrong kind of partition, so Windows can't open it. A Linux installer or a partition tool can do that. hop can repair it: nothing on it changes." }
+    'Could not open the EFI system partition. Security software may be blocking it: turn that off for a moment and try again.'
+}
+
 # Opens Windows' EFI system partition for a moment.
 function Use-Esp([scriptblock]$Action) {
     # It can have a letter already: someone gave it one, or hop was stopped while it had it open. Windows won't
@@ -19,13 +35,26 @@ function Use-Esp([scriptblock]$Action) {
     $mountvol = Get-SystemTool 'mountvol.exe'
     & $mountvol "$($letter):" /s | Out-Null
     $mounted = $LASTEXITCODE -eq 0
+    if (-not $mounted) {
+        # Windows can lose track of which partition it is, though it's still there and marked as one.
+        $added = try { Add-EspLetter $letter } catch { Write-Log "Could not give the EFI system partition a letter: $($_.Exception.Message)"; $null }
+        if ($added) {
+            try {
+                if (-not (Test-Path "$($letter):\EFI")) { throw (Get-EspTrouble) }
+                return (& $Action "$($letter):\")
+            } finally {
+                try { Remove-PartitionAccessPath -DiskNumber $added.DiskNumber -PartitionNumber $added.PartitionNumber -AccessPath "$($letter):\" }
+                catch { Write-Log "Could not take the letter $($letter): off the EFI system partition: $($_.Exception.Message)" }
+            }
+        }
+    }
     # Something else, such as a USB stick plugged in just then, can take the letter. Only the EFI partition will do.
     $partition = if ($mounted) { Get-Partition -DriveLetter $letter -ErrorAction SilentlyContinue }
     $foreign = $partition -and $partition.GptType -and $partition.GptType -ne '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
     if (-not $mounted -or $foreign -or -not (Test-Path "$($letter):\EFI")) {
         # Under 'Stop', a native program's stderr would replace this message. Someone else's drive keeps its letter.
         if (-not $foreign) { try { & $mountvol "$($letter):" /d 2>$null | Out-Null } catch { } }
-        throw 'Could not open the EFI system partition. Security software may be blocking it: turn that off for a moment and try again.'
+        throw (Get-EspTrouble)
     }
     try { & $Action "$($letter):\" } finally {
         # Its own error mustn't replace the action's, but a partition left with a letter should be in the log.
@@ -102,18 +131,21 @@ function Get-OwnLoaderBytes([string]$Root) {
 }
 
 function Assert-EspRoom([string]$Root, [string]$Source, [int]$LinuxMB = 0, $Distro = $null) {
-    $needed = [int64](Get-EspLoaderFiles $Distro $Source | Measure-Object -Property Length -Sum).Sum + 1MB + [int64]$LinuxMB * 1MB
+    Assert-EspFree $Root ([int64](Get-EspLoaderFiles $Distro $Source | Measure-Object -Property Length -Sum).Sum + 1MB + [int64]$LinuxMB * 1MB)
+}
+
+function Assert-EspFree([string]$Root, [int64]$Needed) {
     $free = ([IO.DriveInfo]$Root).AvailableFreeSpace + (Get-OwnLoaderBytes $Root)
-    if ($free -lt $needed) {
-        $folders = @(Get-EspFolderSizes $Root)
-        Write-Log ('EFI partition: ' + (@($folders | ForEach-Object { '{0} {1:N1} MB' -f $_.Name, ($_.Bytes / 1MB) }) -join ', '))
-        $others = @($folders | Where-Object { $_.Name -notin @('EFI\Microsoft', 'EFI\Boot') -and $_.Name -notin $EspFolders } | Select-Object -First 3)
-        # A folder may be the PC maker's and not a system's, so this says what's there and not whose it is.
-        $advice = if ($others.Count) {
-            ' The biggest other folders there: ' + (@($others | ForEach-Object { '{0} ({1:N0} MB)' -f $_.Name, [math]::Ceiling($_.Bytes / 1MB) }) -join ', ') + '. If one belongs to a system that''s no longer installed, removing it makes room.'
-        } else { ' What fills it is Windows'' own startup files, so there are no other systems'' files to remove.' }
-        throw ('The EFI system partition is too full: the startup files need {0:N0} MB and {1:N0} MB is free.{2}' -f [math]::Ceiling($needed / 1MB), [math]::Floor($free / 1MB), $advice)
-    }
+    if ($free -ge $Needed) { return }
+    # Kernels at the top of the partition fill it far more often than anything in \EFI (issue #41).
+    $folders = @(@(Get-EspFolderSizes $Root) + @(Get-EspTopSizes $Root) | Where-Object { $_ } | Sort-Object Bytes -Descending)
+    Write-Log ('EFI partition: ' + (@($folders | ForEach-Object { '{0} {1:N1} MB' -f $_.Name, ($_.Bytes / 1MB) }) -join ', '))
+    $others = @($folders | Where-Object { $_.Name -notin @('EFI\Microsoft', 'EFI\Boot') -and $_.Name -notin $EspFolders } | Select-Object -First 3)
+    # A folder may be the PC maker's and not a system's, so this says what's there and not whose it is.
+    $advice = if ($others.Count) {
+        ' The biggest other things there: ' + (@($others | ForEach-Object { '{0} ({1:N0} MB)' -f $_.Name, [math]::Ceiling($_.Bytes / 1MB) }) -join ', ') + '. If one belongs to a system that''s no longer installed, removing it makes room.'
+    } else { ' What fills it is Windows'' own startup files, so there are no other systems'' files to remove.' }
+    throw ('The EFI system partition is too full: the startup files need {0:N0} MB and {1:N0} MB is free.{2}' -f [math]::Ceiling($Needed / 1MB), [math]::Floor($free / 1MB), $advice)
 }
 
 # Each folder in \EFI with what its files take, largest first, for saying what fills the partition.

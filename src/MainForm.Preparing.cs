@@ -335,6 +335,10 @@ namespace Hop
             // The engine undoes its own changes after a failure; if something is still left, offer to clean up.
             if (changed) Footer(ReportLink, () => _ = CopyReportAsync(), "Clean up", ShowLeftover);
             else if (startup.SecureBoot && message.Contains("Secure Boot")) Footer(ReportLink, () => _ = CopyReportAsync(), "Turn off Secure Boot", () => _ = ShowTurnOffSecureBootAsync(), "Try again", ShowChoose);
+            // What stopped it can be something hop can put right.
+            else if (startup.EspMistyped) Footer(ReportLink, () => _ = CopyReportAsync(), "Repair", () => ShowRepairEsp(ShowChoose), "Try again", ShowChoose);
+            else if (startup.OldStartup != null && startup.OldStartup.Amount > 0 && message.Contains("EFI system partition is too full"))
+                Footer(ReportLink, () => _ = CopyReportAsync(), "Clear old startup files", ShowOldStartup, "Try again", ShowChoose);
             else Footer(ReportLink, () => _ = CopyReportAsync(), "Try again", ShowChoose);
         }
     }

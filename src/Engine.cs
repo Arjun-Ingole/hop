@@ -79,6 +79,14 @@ namespace Hop
         public bool IsDefault;          // holds the user's Downloads folder
     }
 
+    /// <summary>Something earlier systems left that hop can take away, once it's been shown.</summary>
+    public sealed class Leftover
+    {
+        public double Amount;      // MB of startup files, GB of downloads
+        public string[] Items;     // each one, in words
+        public string Selection;   // the same, for checking nothing changed before it goes
+    }
+
     public sealed class StartupInfo
     {
         public DriveChoice WindowsFallback;   // C: on its own, for when the drives can't be listed
@@ -104,6 +112,9 @@ namespace Hop
         public string StateLetter;      // the drive a setup took its space from, if it took any
         public bool StateDiskMissing;   // that setup's disk isn't connected
         public string[] Leftovers;      // what Clean up would delete, in words
+        public Leftover OldStartup;     // startup files and entries of a Linux that's gone, or null
+        public Leftover OldDownloads;   // ISOs hop downloaded that are still there, or null
+        public bool EspMistyped;        // Windows' startup partition is marked as another kind, so nothing in Windows can open it
         public string Status;           // "ready", "installed", "unsure" (a new Linux partition, but no boot loader), "leftover" or "none"
         public string PreparedDistro;   // set when an installer is ready
         public string PreparedId;
@@ -273,6 +284,29 @@ namespace Hop
             }
         }
 
+        /// <summary>
+        /// What went wrong, in Windows' own words. When a command's error stops the engine, PowerShell puts its own account
+        /// of that first, in Windows' language, and the reason after it.
+        /// </summary>
+        public static string Explain(Exception ex)
+        {
+            if (ex is AggregateException all) ex = all.GetBaseException();
+            string inner = (ex as ActionPreferenceStopException)?.ErrorRecord?.Exception?.Message;
+            return string.IsNullOrWhiteSpace(inner) ? ex.Message : inner;
+        }
+
+        /// <summary>Which command it was and what called it, for errors hop didn't write itself: those already say.</summary>
+        static string Where(Exception ex)
+        {
+            var record = (ex as RuntimeException)?.ErrorRecord;
+            if (record == null || record.FullyQualifiedErrorId == ex.Message) return "";
+            var from = (record.ScriptStackTrace ?? "").Split('\n').Select(line => line.Trim())
+                .Where(line => line.StartsWith("at ") && !line.StartsWith("at <")).Select(line => line.Substring(3).Split(',')[0]).Take(4);
+            string command = record.InvocationInfo?.MyCommand?.Name;
+            string where = string.Join(" < ", new[] { command }.Concat(from).Where(part => !string.IsNullOrEmpty(part)).Distinct());
+            return where == "" ? "" : $" [{where}; {record.FullyQualifiedErrorId}]";
+        }
+
         // The reason something stopped belongs in the bug report, not just on the screen.
         void LogStop(Exception ex)
         {
@@ -281,7 +315,7 @@ namespace Hop
                 using (var ps = PowerShell.Create())
                 {
                     ps.Runspace = runspace;
-                    ps.AddCommand("Write-Log").AddParameter("Message", "Stopped: " + ex.Message).Invoke();
+                    ps.AddCommand("Write-Log").AddParameter("Message", "Stopped: " + Explain(ex) + Where(ex)).Invoke();
                 }
             }
             catch (Exception) { }
@@ -330,6 +364,9 @@ namespace Hop
                 WindowsFallback = ToDrive(PSObject.AsPSObject(info.Properties["WindowsFallback"].Value)),
                 Status = Get<string>(info, "Status"),
                 Leftovers = Get<string[]>(info, "Leftovers"),
+                OldStartup = ToLeftover(info, "OldStartup", "MB"),
+                OldDownloads = ToLeftover(info, "OldDownloads", "GB"),
+                EspMistyped = Get<bool>(info, "EspMistyped"),
                 RoomPhase = Get<string>(info, "RoomPhase"),
                 OtherName = other == null ? null : Get<string>(other, "Name"),
                 OtherGB = other == null ? 0 : Get<int>(other, "SizeGB"),
@@ -364,6 +401,14 @@ namespace Hop
                 BitLockerOn = Get<bool>(info, "BitLockerOn"),
                 BootKey = Get<string>(info, "BootKey"),
             };
+        }
+
+        static Leftover ToLeftover(PSObject info, string name, string amount)
+        {
+            var value = info.Properties[name]?.Value;
+            if (value == null || value == AutomationNull.Value) return null;
+            var o = PSObject.AsPSObject(value);
+            return new Leftover { Amount = Get<double>(o, amount), Items = Get<string[]>(o, "Items") ?? new string[0], Selection = Get<string>(o, "Selection") };
         }
 
         static DriveChoice ToDrive(PSObject o) => new DriveChoice
@@ -520,6 +565,12 @@ namespace Hop
         public Task RestartIntoFirmwareAsync() => InvokeAsync("Restart-IntoFirmware");
 
         public Task RemoveOtherSystemAsync(string selection) => InvokeAsync("Remove-OtherSystem", new Hashtable { ["Selection"] = selection });
+
+        public Task RemoveOldStartupAsync(string selection) => InvokeAsync("Remove-OldStartup", new Hashtable { ["Selection"] = selection });
+
+        public Task RemoveOldDownloadsAsync(string selection) => InvokeAsync("Remove-OldDownloads", new Hashtable { ["Selection"] = selection });
+
+        public Task RepairEspAsync() => InvokeAsync("Repair-EspType");
 
         public Task ExpandWindowsAsync(string target) =>
             InvokeAsync("Expand-Windows", new Hashtable { ["Target"] = target ?? "" });

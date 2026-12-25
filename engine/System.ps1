@@ -4,9 +4,17 @@ function Get-PcBlockers {
         'This PC starts in the old "Legacy BIOS" mode. hop only works on UEFI PCs.'
         return
     }
-    if ((Get-CimInstance Win32_Processor | Select-Object -First 1).Architecture -eq 12) {
+    if (Test-Arm) {
         'This PC has an ARM processor. The systems hop installs are built for Intel and AMD processors.'
         return
+    }
+}
+
+# Windows' own account of itself first. On a PC where that's broken, the plain setting still says.
+function Test-Arm {
+    try { (Get-CimInstance Win32_Processor | Select-Object -First 1).Architecture -eq 12 } catch {
+        Write-Log "Could not read the processor from Windows: $($_.Exception.Message)"
+        [Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITECTURE', 'Machine') -eq 'ARM64'
     }
 }
 
@@ -68,7 +76,7 @@ function Get-Warnings([string]$Target) {
             "**Drive $(Get-LetterOf $place.Partition): is encrypted with BitLocker.** hop can shrink it while it's unlocked, and Linux won't be able to read it. Make sure you have its recovery key first."
         }
     }
-    $memory = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
+    $memory = try { (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory } catch { $null }
     if ($memory -and $memory -lt 4GB) {
         '**This PC has under 4 GB of memory.** The Linux installer may run slowly or fail. Xubuntu and Linux Mint Xfce need the least.'
     }

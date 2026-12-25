@@ -128,7 +128,7 @@ namespace Hop
             Arrange(new[]
             {
                 new[] { new Run { Text = prepared.Name, Color = Ink, Logo = Logo(prepared.Logo) }, Run.Gray("is installed.") },
-            }, "The installer is still on this drive and isn't needed any more. Remove it to free the space. Linux stays.", Secondary, null, 0);
+            }, "hop's installer is still on the disk and isn't needed any more. Remove it to free its space. Linux and Windows stay. If you choose Later, open hop again to remove it.", Secondary, null, 0);
             Footer(null, null, "Remove the installer", () => RemoveChanges(true), "Later", Close);
         }
 
@@ -184,10 +184,14 @@ namespace Hop
                 : engine.SpaceNote != null ? engine.SpaceNote
                 : installerOnly ? "The space it used is free, but Windows can't reach it from here."
                 : "The space it used is free on this disk.";
-            if (!string.IsNullOrEmpty(iso)) result += $" The ISO is still at {iso}. Delete it if you don't need it.";
+            // hop only offers to delete what it downloaded. Someone's own ISO is theirs.
+            var downloads = startup.OldDownloads;
+            if (downloads != null) result += $" What hop downloaded still takes {downloads.Amount:0.#} GB.";
+            else if (!string.IsNullOrEmpty(iso) && System.IO.File.Exists(iso)) result += $" Your ISO is still at {iso}.";
             var title = engine.KeptForLinux ? new[] { Run.Black("Linux is set up.") } : new[] { Run.Black("Changes removed.") };
             Arrange(new[] { title }, result, Secondary, null, 0);
-            Footer("Start over", ShowChoose, "Close", Close);
+            if (downloads != null) Footer("Start over", ShowChoose, "Delete downloads", () => ShowOldDownloads(() => _ = ShowRemovedAsync(installerOnly, letter, before, iso)), "Close", Close);
+            else Footer("Start over", ShowChoose, "Close", Close);
         }
 
         void ShowBlocked(string message)

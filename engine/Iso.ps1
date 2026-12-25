@@ -50,6 +50,15 @@ function Get-InstallerGB([int64]$Bytes) { [int][math]::Max([double]4, [math]::Ce
 
 function Get-LiveGB([int64]$Bytes) { if ($Bytes) { [int][math]::Ceiling(($Bytes + 512MB) / 1GB) } else { 0 } }
 
+# An ISO hop has no way to start, said as closely as what's on it allows. Other editions of a system hop knows start
+# differently, or their installer asks different things, so their names alone don't make them that system.
+function Get-UnknownIsoReason([string]$Root) {
+    if (Test-Path -LiteralPath (Join-Path $Root 'LiveOS\squashfs.img')) {
+        return 'This looks like a Fedora-based ISO that hop hasn''t learned yet. Of those, it knows Fedora Workstation and Ultramarine''s GNOME edition. Nothing has been changed. Pick one of them from the list.'
+    }
+    'This ISO is not an Ubuntu-style live system. hop can use your own ISO of an Ubuntu-based system, or of Omarchy, Arch, CachyOS, Fedora Workstation, Ultramarine or Debian. Otherwise pick the system from the list.'
+}
+
 function Read-Iso([string]$Path, $Distro, $Hold = $null) {
     Set-Status 'Checking the ISO file...'
     $letter = Mount-Iso $Path $Hold
@@ -61,7 +70,7 @@ function Read-Iso([string]$Path, $Distro, $Hold = $null) {
     if ($liveFiles.Count) { $files = @($files | Where-Object { $_.FullName -notin $liveFiles.FullName }) }
 
     if (-not (Test-Path -LiteralPath (Join-Path $root 'EFI\BOOT\BOOTX64.EFI'))) {
-        throw 'This ISO cannot start on a modern (UEFI) PC.'
+        throw "hop can't start this ISO. It needs a startup file called \EFI\BOOT\BOOTX64.EFI, and Windows can't see one in it. Some systems keep theirs where only a USB stick made with their own tool can use it. Nothing has been changed. Pick a system from the list, or an ISO of an Ubuntu-based one."
     }
     if ($Distro.EspShell -and -not (Test-Path -LiteralPath (Join-Path $root $Distro.EspShell))) {
         throw "This version of $($Distro.Name) starts in a way hop doesn't know yet, so it couldn't start from the installer partition. Nothing has been changed. Try a different system."
@@ -71,13 +80,13 @@ function Read-Iso([string]$Path, $Distro, $Hold = $null) {
     } else {
         # The boot loader finds the installer partition by this file.
         if (-not (Test-Path -LiteralPath (Join-Path $root '.disk\info'))) {
-            throw 'This ISO is not an Ubuntu-style live system. hop can use your own ISO of an Ubuntu-based system, or of Omarchy, Arch, CachyOS, Fedora, Ultramarine or Debian. Otherwise pick the system from the list.'
+            throw (Get-UnknownIsoReason $root)
         }
         $live = Get-ChildItem -LiteralPath $root -Directory -Force | Where-Object {
             $_.Name -like 'casper*' -and (Get-ChildItem -LiteralPath $_.FullName -Filter '*.squashfs' -Force)
         }
         if (-not $live) {
-            throw 'This ISO is not an Ubuntu-style live system. hop can use your own ISO of an Ubuntu-based system, or of Omarchy, Arch, CachyOS, Fedora, Ultramarine or Debian. Otherwise pick the system from the list.'
+            throw (Get-UnknownIsoReason $root)
         }
     }
     if (-not (Test-BootConfigKnown $Distro $root)) {

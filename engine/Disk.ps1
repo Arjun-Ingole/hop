@@ -1,7 +1,18 @@
 # --- Disk ----------------------------------------------------------------
 
 function Get-WindowsPartition {
-    Get-Partition -DriveLetter $env:SystemDrive.TrimEnd(':')
+    try { Get-Partition -DriveLetter $env:SystemDrive.TrimEnd(':') } catch {
+        if ("$($_.CategoryInfo.Category)" -ne 'ObjectNotFound') { throw }
+        Write-Log "Windows doesn't list a partition for $env:SystemDrive`: $($_.Exception.Message)"
+        throw (Get-NoWindowsPartitionReason)
+    }
+}
+
+# Windows runs from somewhere its own disk tools don't list, so hop can't tell where anything is, and mustn't guess (issue #37).
+function Get-NoWindowsPartitionReason {
+    $dynamic = @(try { Get-Partition -ErrorAction SilentlyContinue | Where-Object { $_.GptType -in $DynamicTypes -or [string]$_.MbrType -eq '66' } } catch { }).Count
+    if ($dynamic) { return "Drive $env:SystemDrive is on a dynamic disk, which Linux installers can't share. hop needs a basic disk. Nothing has been changed." }
+    "Windows can't say which disk drive $env:SystemDrive is on. That happens when it's on a RAID array, a virtual or network disk, or one that storage software looks after. hop can't change a disk like that safely, so nothing has been changed."
 }
 
 # Unallocated space directly after a partition, C: unless told otherwise, for example where another Linux used to be.

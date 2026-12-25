@@ -21,6 +21,8 @@ function Invoke-Install([string]$DistroId, [string]$IsoPath, [int]$LinuxGB, [str
         Assert-SystemFitsSpace $distro $LinuxGB
         Assert-NoBitLocker $distro $Target
     }
+    # Before the download, not after it: a full or blocked EFI partition is no better for an hour's wait.
+    Assert-EspReady $distro $Target -FullDisk:$FullDisk
     $diskChanged = $false
     $hold = $null
 
@@ -32,6 +34,7 @@ function Invoke-Install([string]$DistroId, [string]$IsoPath, [int]$LinuxGB, [str
         }
         Write-Log "Official download: $($download.Url)"
         $IsoPath = Join-Path (Get-DownloadFolder $DownloadDrive) $download.FileName
+        Add-Download $IsoPath
         $hold = Get-Iso $download $IsoPath
     } elseif (-not (Test-Path -LiteralPath $IsoPath)) {
         throw "Can't find $IsoPath. Pick the ISO file again."
@@ -210,6 +213,8 @@ function Get-StartupInfo {
     # Free space gives no drive anything back. An older file can only mean C:.
     $stateLetter = $null
     if ($state) { $stateLetter = if ($state.TargetOffset) { $state.TargetLetter } else { $env:SystemDrive.TrimEnd(':') } }
+    # Only while there's nothing of hop's own in the way: Undo and Clean up come first, and take theirs with them.
+    $oldStartup = if ($status -eq 'none') { try { Get-OldStartup | Select-Object MB, Items, Selection } catch { Write-Log "Could not look for old startup files: $($_.Exception.Message)"; $null } }
     $other = try { Get-OtherSystem | Select-Object Name, SizeGB, OnWindowsDisk, Kept, PartitionList, Selection } catch { Write-Log "Could not look for another Linux: $($_.Exception.Message)"; $null }
     [pscustomobject]@{
         # C: on its own, for when the drives can't be listed.
@@ -235,6 +240,9 @@ function Get-StartupInfo {
         ShrinkReady = [bool](Test-ShrinkAvailable)
         RoomTriedLetter = $(try { Get-RoomTriedLetter } catch { $null })
         Other     = $other
+        OldStartup = $oldStartup
+        OldDownloads = $(try { Get-OldDownloads | Select-Object GB, Items, Selection } catch { Write-Log "Could not look for old downloads: $($_.Exception.Message)"; $null })
+        EspMistyped = [bool]$(try { Find-MistypedEsp } catch { Write-Log "Could not check the EFI partition's type: $($_.Exception.Message)"; $null })
         Status    = $status
         Leftovers = @(if ($status -ne 'none') { try { Get-LeftoverList | Select-Object -Unique } catch { Write-Log "Could not list what hop left: $($_.Exception.Message)" } })
         State     = $state
@@ -496,6 +504,7 @@ function Invoke-Cleanup([switch]$InstallerOnly) {
             Set-Status 'Emptying the installer partition...'
             try {
                 $letter = Clear-KeptPartition $partition
+                Add-KeptPartition $partition
                 if ($letter) { [void]$letters.Add("$($letter):") }
             } catch {
                 Write-Log "Could not empty a kept partition: $($_.Exception.Message)"
