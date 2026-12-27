@@ -60,8 +60,9 @@ namespace Hop
         /// Follows up to 10 redirects manually so every single hop is verified to stay HTTPS.
         /// Returns the final HTTPS response; caller must dispose it.
         /// </summary>
-        static HttpWebResponse SendHttps(string url, string method, long? rangeStart, long? rangeEnd, CancellationToken cancel)
+        static HttpWebResponse SendHttps(string url, string method, long? rangeStart, long? rangeEnd, CancellationToken cancel, out HttpWebRequest sent)
         {
+            sent = null;
             string current = url;
             for (int hops = 0; hops < 10; hops++)
             {
@@ -71,6 +72,7 @@ namespace Hop
                 EnsureHttps(uri);
 
                 var req = (HttpWebRequest)WebRequest.Create(uri);
+                sent = req;
                 req.Method = method;
                 req.AllowAutoRedirect = false;
                 req.Timeout = RequestTimeoutMs;
@@ -116,8 +118,8 @@ namespace Hop
         }
 
         /// <summary>
-        /// Probes the URL with an HTTPS HEAD request (following only HTTPS redirects) to learn
-        /// the final URL, Content-Length, and whether the server advertises Accept-Ranges: bytes.
+        /// Asks for the first byte, following only HTTPS redirects, to learn the final URL, the size, and whether the server
+        /// really sends parts. Not HEAD: some servers sign the address they redirect to for one kind of request only.
         /// </summary>
         public static HeadInfo Probe(string url)
         {
@@ -126,16 +128,22 @@ namespace Hop
             lock (cancelLock) activeCancel = cts;
             try
             {
-                using (var resp = SendHttps(url, "HEAD", null, null, cts.Token))
+                using (var resp = SendHttps(url, "GET", 0, 0, cts.Token, out HttpWebRequest sent))
                 {
-                    string ranges = resp.Headers["Accept-Ranges"] ?? "";
-                    bool accepts = ranges.IndexOf("bytes", StringComparison.OrdinalIgnoreCase) >= 0;
-                    return new HeadInfo
+                    // "bytes 0-0/3335405568". A server that ignores the range answers 200, with the whole file on its way.
+                    long total = 0;
+                    string range = resp.Headers["Content-Range"] ?? "";
+                    bool accepts = resp.StatusCode == HttpStatusCode.PartialContent && long.TryParse(range.Substring(range.LastIndexOf('/') + 1), out total) && total > 0;
+                    if (resp.StatusCode == HttpStatusCode.OK) total = resp.ContentLength;
+                    var info = new HeadInfo
                     {
                         FinalUrl = resp.ResponseUri.AbsoluteUri,
-                        ContentLength = resp.ContentLength > 0 ? resp.ContentLength : 0,
+                        ContentLength = total > 0 ? total : 0,
                         AcceptsRanges = accepts,
                     };
+                    // Closing it would read the rest first.
+                    if (!accepts) sent.Abort();
+                    return info;
                 }
             }
             finally
@@ -225,103 +233,115 @@ namespace Hop
                 using (var timer = new Timer(_ => updateProgress(), null, 200, 200))
                 {
                     int workerCount = Math.Min(connections, Math.Max(1, queue.Count));
+                    int alive = workerCount;
                     var tasks = new Task[workerCount];
-                    for (int w = 0; w < workerCount; w++)
+                    Action work = () =>
                     {
-                        tasks[w] = Task.Run(() =>
+                        var buffer = new byte[ReadBufferBytes];
+                        using (var fs = new FileStream(partPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, ReadBufferBytes))
                         {
-                            var buffer = new byte[ReadBufferBytes];
-                            using (var fs = new FileStream(partPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, ReadBufferBytes))
+                            while (!cts.IsCancellationRequested && queue.TryDequeue(out int idx))
                             {
-                                while (!cts.IsCancellationRequested && queue.TryDequeue(out int idx))
-                                {
-                                    long start = (long)idx * chunkBytes;
-                                    long len = ChunkLength(idx, chunkBytes, totalSize);
-                                    long end = start + len - 1;
-                                    bool ok = false;
+                                long start = (long)idx * chunkBytes;
+                                long len = ChunkLength(idx, chunkBytes, totalSize);
+                                long end = start + len - 1;
+                                bool ok = false;
 
-                                    for (int attempt = 1; attempt <= MaxChunkAttempts && !cts.IsCancellationRequested; attempt++)
+                                for (int attempt = 1; attempt <= MaxChunkAttempts && !cts.IsCancellationRequested; attempt++)
+                                {
+                                    long chunkWritten = 0;
+                                    try
                                     {
-                                        long chunkWritten = 0;
-                                        try
+                                        using (var resp = SendHttps(url, "GET", start, end, cts.Token, out HttpWebRequest sent))
+                                        // So that Cancel doesn't wait for a server that has gone quiet.
+                                        using (cts.Token.Register(() => { try { sent.Abort(); } catch { } }))
                                         {
-                                            using (var resp = SendHttps(url, "GET", start, end, cts.Token))
+                                            if (resp.StatusCode != HttpStatusCode.PartialContent)
                                             {
-                                                if (resp.StatusCode != HttpStatusCode.PartialContent)
-                                                {
-                                                    Interlocked.Exchange(ref unsupportedRange, 1);
-                                                    cts.Cancel();
-                                                    return;
-                                                }
-                                                fs.Seek(start, SeekOrigin.Begin);
-                                                using (var net = resp.GetResponseStream())
-                                                {
-                                                    while (chunkWritten < len)
-                                                    {
-                                                        cts.Token.ThrowIfCancellationRequested();
-                                                        int want = (int)Math.Min(buffer.Length, len - chunkWritten);
-                                                        int read = net.Read(buffer, 0, want);
-                                                        if (read == 0) break;
-                                                        fs.Write(buffer, 0, read);
-                                                        chunkWritten += read;
-                                                        Interlocked.Add(ref bytesDone, read);
-                                                    }
-                                                }
-                                            }
-                                            if (chunkWritten == len)
-                                            {
-                                                ok = true;
-                                                break;
-                                            }
-                                            // Short read: roll back progress for this chunk and retry.
-                                            Interlocked.Add(ref bytesDone, -chunkWritten);
-                                        }
-                                        catch (OperationCanceledException)
-                                        {
-                                            Interlocked.Add(ref bytesDone, -chunkWritten);
-                                            throw;
-                                        }
-                                        catch (Exception ex)
-                                        {
-                                            Interlocked.Add(ref bytesDone, -chunkWritten);
-                                            if (cts.IsCancellationRequested) return;
-                                            if (attempt >= MaxChunkAttempts)
-                                            {
-                                                Interlocked.CompareExchange(ref fatal, ex, null);
+                                                Interlocked.Exchange(ref unsupportedRange, 1);
                                                 cts.Cancel();
                                                 return;
                                             }
-                                            Thread.Sleep(Math.Min(4000, attempt * 1000));
+                                            fs.Seek(start, SeekOrigin.Begin);
+                                            using (var net = resp.GetResponseStream())
+                                            {
+                                                while (chunkWritten < len)
+                                                {
+                                                    cts.Token.ThrowIfCancellationRequested();
+                                                    int want = (int)Math.Min(buffer.Length, len - chunkWritten);
+                                                    int read = net.Read(buffer, 0, want);
+                                                    if (read == 0) break;
+                                                    fs.Write(buffer, 0, read);
+                                                    chunkWritten += read;
+                                                    Interlocked.Add(ref bytesDone, read);
+                                                }
+                                            }
                                         }
-                                    }
-
-                                    if (!ok)
-                                    {
-                                        if (!cts.IsCancellationRequested)
+                                        if (chunkWritten == len)
                                         {
-                                            Interlocked.CompareExchange(ref fatal, new IOException($"Incomplete chunk {idx}."), null);
+                                            ok = true;
+                                            break;
+                                        }
+                                        // Short read: roll back progress for this chunk and retry.
+                                        Interlocked.Add(ref bytesDone, -chunkWritten);
+                                    }
+                                    catch (OperationCanceledException)
+                                    {
+                                        Interlocked.Add(ref bytesDone, -chunkWritten);
+                                        throw;
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        Interlocked.Add(ref bytesDone, -chunkWritten);
+                                        if (cts.IsCancellationRequested) return;
+                                        // The server objects to this many at once. The others carry on, and take this part later.
+                                        if (IsRefusal(ex) && LeaveIfOthers(ref alive))
+                                        {
+                                            queue.Enqueue(idx);
+                                            return;
+                                        }
+                                        if (attempt >= MaxChunkAttempts)
+                                        {
+                                            Interlocked.CompareExchange(ref fatal, ex, null);
                                             cts.Cancel();
+                                            return;
                                         }
-                                        return;
-                                    }
-
-                                    long nowDone;
-                                    lock (mapLock)
-                                    {
-                                        completed[idx] = true;
-                                        nowDone = ++completedChunks;
-                                        if (nowDone - lastSavedChunks >= 4)
-                                        {
-                                            SaveChunkMap(statePath, totalSize, chunkBytes, completed);
-                                            lastSavedChunks = nowDone;
-                                        }
+                                        Thread.Sleep(Math.Min(4000, attempt * 1000));
                                     }
                                 }
-                                fs.Flush(false);
+
+                                if (!ok)
+                                {
+                                    if (!cts.IsCancellationRequested)
+                                    {
+                                        Interlocked.CompareExchange(ref fatal, new IOException($"Incomplete chunk {idx}."), null);
+                                        cts.Cancel();
+                                    }
+                                    return;
+                                }
+
+                                long nowDone;
+                                lock (mapLock)
+                                {
+                                    completed[idx] = true;
+                                    nowDone = ++completedChunks;
+                                    if (nowDone - lastSavedChunks >= 4)
+                                    {
+                                        SaveChunkMap(statePath, totalSize, chunkBytes, completed);
+                                        lastSavedChunks = nowDone;
+                                    }
+                                }
                             }
-                        });
+                            fs.Flush(false);
+                        }
+                    };
+                    for (int w = 0; w < workerCount; w++)
+                    {
+                        tasks[w] = Task.Run(work);
                     }
                     Task.WaitAll(tasks);
+                    // A part handed back after the others had finished.
+                    while (!queue.IsEmpty && !cts.IsCancellationRequested) { Volatile.Write(ref alive, 1); work(); }
                 }
 
                 if (Volatile.Read(ref unsupportedRange) != 0)
@@ -341,12 +361,7 @@ namespace Hop
 
                 for (int i = 0; i < chunkCount; i++)
                 {
-                    if (!completed[i])
-                    {
-                        TryDelete(statePath);
-                        TryDelete(partPath);
-                        return false;
-                    }
+                    if (!completed[i]) return GiveUp(partPath, statePath, totalSize, chunkBytes, completed, new IOException("part of the file is missing."));
                 }
 
                 updateProgress();
@@ -390,6 +405,19 @@ namespace Hop
             }
             SaveChunkMap(statePath, totalSize, chunkBytes, completed);
             throw new DownloadInterruptedException("The download stopped: " + why.Message + " Check the internet connection and click Install again. It carries on from where it was.", why);
+        }
+
+        static bool IsRefusal(Exception e) => e is WebException web && web.Response is HttpWebResponse answer && (int)answer.StatusCode >= 400;
+
+        /// <summary>Takes this connection off the count, unless it's the last one.</summary>
+        static bool LeaveIfOthers(ref int alive)
+        {
+            while (true)
+            {
+                int now = Volatile.Read(ref alive);
+                if (now <= 1) return false;
+                if (Interlocked.CompareExchange(ref alive, now - 1, now) == now) return true;
+            }
         }
 
         static int ChooseChunkBytes(long totalSize, int connections)

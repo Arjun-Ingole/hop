@@ -11,7 +11,7 @@ export const systems = [
   entry('pop', 'Pop!_OS', 'Gaming', '#48B9C7', 'pop', 'pop-os.org', { sb: false }),
   entry('zorin', 'Zorin OS', 'Windows-like', '#15A6F0', 'zorin', 'kernel.org mirror', { second: false, replace: true }),
   entry('fedora', 'Fedora Workstation', 'Up to date', '#51A2DA', 'fedora', 'fedoraproject.org', { replace: true }),
-  entry('fedora-kde', 'Fedora KDE', 'Windows-like, up to date', '#1D99F3', 'fedora', 'fedoraproject.org', { second: false }),
+  entry('fedora-kde', 'Fedora KDE', 'Windows-like', '#1D99F3', 'fedora', 'fedoraproject.org', { second: false }),
   entry('debian', 'Debian', 'Rock solid', '#A80030', 'debian', 'cdimage.debian.org', { second: false, replace: true }),
   entry('cachyos', 'CachyOS', 'Fast, for gaming', '#008066', 'cachyos', 'cachyos.org', { second: false, sb: false }),
   entry('arch', 'Arch Linux', 'Do it yourself', '#1793D1', 'arch', 'geo.mirror.pkgbuild.com', { replace: true, sb: false }),
