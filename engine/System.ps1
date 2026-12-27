@@ -10,12 +10,35 @@ function Get-PcBlockers {
     }
 }
 
-# Windows' own account of itself first. On a PC where that's broken, the plain setting still says.
+# Native IsWow64Process2 checks the machine architecture even under x64 emulation, without Win32_Processor's 1s load-sampling sleep.
 function Test-Arm {
-    try { (Get-CimInstance Win32_Processor | Select-Object -First 1).Architecture -eq 12 } catch {
-        Write-Log "Could not read the processor from Windows: $($_.Exception.Message)"
+    try { return [Hop.Native]::IsArm64() } catch {
         [Environment]::GetEnvironmentVariable('PROCESSOR_ARCHITECTURE', 'Machine') -eq 'ARM64'
     }
+}
+
+function Get-ComputerSystemInfo {
+    if ($null -ne $script:ReadCache) {
+        if (-not $script:ReadCache.ContainsKey('CS')) {
+            $script:ReadCache['CS'] = try { Get-CimInstance Win32_ComputerSystem } catch { $null }
+        }
+        return $script:ReadCache['CS']
+    }
+    try { Get-CimInstance Win32_ComputerSystem } catch { $null }
+}
+
+function Get-EncryptableVolume([string]$DriveLetter) {
+    $dl = if ($DriveLetter -like '*:') { $DriveLetter } else { "$DriveLetter`:" }
+    if ($null -ne $script:ReadCache) {
+        $key = "EncVol:$($dl.ToUpperInvariant())"
+        if (-not $script:ReadCache.ContainsKey($key)) {
+            $script:ReadCache[$key] = Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume `
+                -Filter "DriveLetter='$dl'" -ErrorAction SilentlyContinue
+        }
+        return $script:ReadCache[$key]
+    }
+    Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume `
+        -Filter "DriveLetter='$dl'" -ErrorAction SilentlyContinue
 }
 
 # What makes hop refuse to use C:, or to run at all, with the reason in plain words.
@@ -23,7 +46,7 @@ function Get-Blockers {
     $pc = @(Get-PcBlockers)
     if ($pc.Count) { return $pc }
     $c = Get-WindowsPartition
-    Get-DriveBlocker (Get-Disk -Number $c.DiskNumber) $c -Windows
+    Get-DriveBlocker (Get-CachedDisk $c.DiskNumber) $c -Windows
 }
 
 function Test-Uefi { [Hop.Firmware]::IsUefi() }
@@ -47,41 +70,43 @@ function Get-StorageControllers {
 
 # Things hop can go ahead with, but that are worth checking first. ** marks emphasis.
 function Get-Warnings([string]$Target) {
-    $battery = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($battery -and $battery.BatteryStatus -eq 1) {
-        "**Plug in the charger.** This PC is on battery ($($battery.EstimatedChargeRemaining)%), and losing power while the disk is changing could stop Windows starting."
-    }
-    if (-not (Test-BootNextSticks)) {
-        "**This PC's firmware refused a test change to its startup menu.** hop can still set up the installer, but you may need to start it yourself with $(Get-BootMenuKey) as the PC powers on."
-    }
-    if ((Get-Disk -Number (Get-WindowsPartition).DiskNumber).BusType -eq 'RAID' -or (Test-RaidController @(Get-StorageControllers))) {
-        '**The drive is in RAID or Intel RST mode.** Most Linux installers can''t see a drive set up this way. Windows also needs care to switch to AHCI in the BIOS, so look up the steps for this PC before continuing.'
-    }
-    foreach ($other in @(Get-OtherInstallers)) {
-        if ($other.Usb) { "**Unplug $($other.Name).** It holds a Linux installer, and the PC could start that one instead of the one hop makes." }
-        else { "**$($other.Name) also holds a Linux installer.** The PC could start that one instead. Delete it in Disk Management if you don't need it." }
-    }
-    if (Test-RestartPending) {
-        '**Windows is waiting to restart for an update.** Restart and let it finish first. Otherwise it could be interrupted when the PC starts the installer.'
-    }
-    if (Test-BitLockerOn) {
-        "**Drive $env:SystemDrive is encrypted with BitLocker.** hop pauses it for three restarts. Make sure you have the recovery key first, at account.microsoft.com/devices/recoverykey."
-    }
-    if ($Target) {
-        $place = Resolve-Target $Target
-        if ($place.Disk.Number -ne (Get-WindowsPartition).DiskNumber) {
-            '**Linux goes on a second drive.** If the PC stops at a **grub>** prompt when it restarts, turn off **Fast Boot** in the BIOS, because it can hide a second drive. Hold the power button to get back to Windows.'
+    Use-ReadCache {
+        $battery = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($battery -and $battery.BatteryStatus -eq 1) {
+            "**Plug in the charger.** This PC is on battery ($($battery.EstimatedChargeRemaining)%), and losing power while the disk is changing could stop Windows starting."
         }
-        if ($place.Kind -eq 'volume' -and (Get-PartitionSignature $place.Partition) -eq 'bitlocker') {
-            "**Drive $(Get-LetterOf $place.Partition): is encrypted with BitLocker.** hop can shrink it while it's unlocked, and Linux won't be able to read it. Make sure you have its recovery key first."
+        if (-not (Test-BootNextSticks)) {
+            "**This PC's firmware refused a test change to its startup menu.** hop can still set up the installer, but you may need to start it yourself with $(Get-BootMenuKey) as the PC powers on."
         }
+        if ((Get-CachedDisk (Get-WindowsPartition).DiskNumber).BusType -eq 'RAID' -or (Test-RaidController @(Get-StorageControllers))) {
+            '**The drive is in RAID or Intel RST mode.** Most Linux installers can''t see a drive set up this way. Windows also needs care to switch to AHCI in the BIOS, so look up the steps for this PC before continuing.'
+        }
+        foreach ($other in @(Get-OtherInstallers)) {
+            if ($other.Usb) { "**Unplug $($other.Name).** It holds a Linux installer, and the PC could start that one instead of the one hop makes." }
+            else { "**$($other.Name) also holds a Linux installer.** The PC could start that one instead. Delete it in Disk Management if you don't need it." }
+        }
+        if (Test-RestartPending) {
+            '**Windows is waiting to restart for an update.** Restart and let it finish first. Otherwise it could be interrupted when the PC starts the installer.'
+        }
+        if (Test-BitLockerOn) {
+            "**Drive $env:SystemDrive is encrypted with BitLocker.** hop pauses it for three restarts. Make sure you have the recovery key first, at account.microsoft.com/devices/recoverykey."
+        }
+        if ($Target) {
+            $place = Resolve-Target $Target
+            if ($place.Disk.Number -ne (Get-WindowsPartition).DiskNumber) {
+                '**Linux goes on a second drive.** If the PC stops at a **grub>** prompt when it restarts, turn off **Fast Boot** in the BIOS, because it can hide a second drive. Hold the power button to get back to Windows.'
+            }
+            if ($place.Kind -eq 'volume' -and (Get-PartitionSignature $place.Partition) -eq 'bitlocker') {
+                "**Drive $(Get-LetterOf $place.Partition): is encrypted with BitLocker.** hop can shrink it while it's unlocked, and Linux won't be able to read it. Make sure you have its recovery key first."
+            }
+        }
+        $memory = (Get-ComputerSystemInfo).TotalPhysicalMemory
+        if ($memory -and $memory -lt 4GB) {
+            '**This PC has under 4 GB of memory.** The Linux installer may run slowly or fail. Xubuntu and Linux Mint Xfce need the least.'
+        }
+        # Last, because it's only shown once, and a failure above would lose it.
+        Get-RoomGaveUpWarning
     }
-    $memory = try { (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory } catch { $null }
-    if ($memory -and $memory -lt 4GB) {
-        '**This PC has under 4 GB of memory.** The Linux installer may run slowly or fail. Xubuntu and Linux Mint Xfce need the least.'
-    }
-    # Last, because it's only shown once, and a failure above would lose it.
-    Get-RoomGaveUpWarning
 }
 
 function Test-RestartPending {
@@ -90,14 +115,13 @@ function Test-RestartPending {
 }
 
 function Test-BitLockerOn {
-    $volume = Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume `
-        -Filter "DriveLetter='$env:SystemDrive'" -ErrorAction SilentlyContinue
+    $volume = Get-EncryptableVolume $env:SystemDrive
     [bool]($volume -and $volume.ProtectionStatus -eq 1)
 }
 
 # The key that opens the one-time boot menu, by maker.
 function Get-BootMenuKey {
-    $maker = try { (Get-CimInstance Win32_ComputerSystem).Manufacturer } catch { '' }
+    $maker = (Get-ComputerSystemInfo).Manufacturer
     switch -Regex ($maker) {
         'Micro-Star|MSI' { return 'F11' }
         'ASUS' { return 'F8' }

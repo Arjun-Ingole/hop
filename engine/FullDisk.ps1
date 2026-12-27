@@ -8,7 +8,7 @@
 $FullDiskMemoryRoom = 4GB    # what the live system and its installer need, on top of the copy
 $MsrType = '{e3c9e316-0b5c-4db8-817d-f92df00215ae}'
 
-function Get-MemoryBytes { [int64](Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory }
+function Get-MemoryBytes { [int64](Get-ComputerSystemInfo).TotalPhysicalMemory }
 
 # Windows reports slightly less than what's fitted, so 16 GB shows as 15.8. Rounded up, it reads as people know it.
 function Get-MemoryGB { [int][math]::Ceiling((Get-MemoryBytes) / 1GB) }
@@ -51,8 +51,7 @@ function Get-FullDiskBlocker($Distro) {
 # Whether BitLocker is on for a drive. Win32_EncryptableVolume only answers an administrator, which hop is.
 function Test-DriveEncrypted([string]$Letter) {
     try {
-        $volume = Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume `
-            -Filter "DriveLetter='$Letter`:'" -ErrorAction SilentlyContinue
+        $volume = Get-EncryptableVolume $Letter
         [bool]($volume -and $volume.ProtectionStatus -eq 1)
     } catch { $false }
 }
@@ -114,36 +113,38 @@ function Get-SystemsOnWindowsEsp {
 # Everything the warning has to say, read fresh, and why not if it can't be done. $Target is the
 # drive chosen so far: the installer goes there if it's on Windows' disk, otherwise next to C:.
 function Get-FullDiskPlan([string]$DistroId, [string]$Target) {
-    $distro = Get-Distro $DistroId ''
-    $blocker = Get-FullDiskBlocker $distro
-    $plan = [pscustomobject]@{ Blocker = $blocker; Target = $null; DiskName = ''; DiskGB = 0; Points = @(); StopsStarting = @() }
-    if ($blocker) { return $plan }
-    # Better to refuse than to promise other systems are safe without having looked.
-    try { $plan.StopsStarting = @(Get-SystemsOnWindowsEsp) } catch {
-        Write-Log "Could not read what starts from the EFI partition: $($_.Exception.Message)"
-        $plan.Blocker = "hop couldn't read what starts from this disk's EFI partition, so it can't say what erasing the disk would stop. You can still install Linux next to Windows."
-        return $plan
+    Use-ReadCache {
+        $distro = Get-Distro $DistroId ''
+        $blocker = Get-FullDiskBlocker $distro
+        $plan = [pscustomobject]@{ Blocker = $blocker; Target = $null; DiskName = ''; DiskGB = 0; Points = @(); StopsStarting = @() }
+        if ($blocker) { return $plan }
+        # Better to refuse than to promise other systems are safe without having looked.
+        try { $plan.StopsStarting = @(Get-SystemsOnWindowsEsp) } catch {
+            Write-Log "Could not read what starts from the EFI partition: $($_.Exception.Message)"
+            $plan.Blocker = "hop couldn't read what starts from this disk's EFI partition, so it can't say what erasing the disk would stop. You can still install Linux next to Windows."
+            return $plan
+        }
+
+        $windows = Get-WindowsPartition
+        $disk = Get-CachedDisk $windows.DiskNumber
+        $place = $null
+        if ($Target) { $place = try { Resolve-Target $Target } catch { $null } }
+        if (-not $place -or $place.IsWindows -or $place.Partition.DiskNumber -ne $windows.DiskNumber) { $Target = '' }
+        $plan.Target = Get-DriveSpace $Target
+        $plan.DiskName = Get-DiskLabel $disk
+        $plan.DiskGB = Get-DiskGB $disk
+
+        $others = @(Get-CachedDisks | Where-Object { $_.Number -ne $disk.Number } | ForEach-Object { "**$(Get-DiskLabel $_)** ($(Get-DiskGB $_) GB)" })
+        $stops = @($plan.StopsStarting | ForEach-Object { "**$_**" }) -join ', '
+        $plan.Points = @(
+            "**These go too:** $(Format-VolumeList @(Get-VolumesOnDisk $disk.Number))."
+            $(if ($stops) { "**These stop starting:** $stops. They start from the EFI partition on this disk, which goes too. Whatever of theirs is on another disk stays, but won't start until it's repaired." })
+            "**Back up what you want to keep first.** A BitLocker recovery key won't help afterwards: an erased drive has nothing left to unlock."
+            $(if ($others.Count) { "**$(if ($stops) { 'What''s stored on other disks stays' } else { 'Other disks stay as they are' }):** $($others -join ', ')." } else { "This PC has no other disk, so nothing else is left to keep a copy on." })
+            "**Nothing is erased yet.** hop only makes the installer. The Linux installer erases the disk when you choose that there, after the PC restarts. Undo works until then."
+        ) | Where-Object { $_ }
+        $plan
     }
-
-    $windows = Get-WindowsPartition
-    $disk = Get-Disk -Number $windows.DiskNumber
-    $place = $null
-    if ($Target) { $place = try { Resolve-Target $Target } catch { $null } }
-    if (-not $place -or $place.IsWindows -or $place.Partition.DiskNumber -ne $windows.DiskNumber) { $Target = '' }
-    $plan.Target = Get-DriveSpace $Target
-    $plan.DiskName = Get-DiskLabel $disk
-    $plan.DiskGB = Get-DiskGB $disk
-
-    $others = @(Get-Disk | Where-Object { $_.Number -ne $disk.Number } | ForEach-Object { "**$(Get-DiskLabel $_)** ($(Get-DiskGB $_) GB)" })
-    $stops = @($plan.StopsStarting | ForEach-Object { "**$_**" }) -join ', '
-    $plan.Points = @(
-        "**These go too:** $(Format-VolumeList @(Get-VolumesOnDisk $disk.Number))."
-        $(if ($stops) { "**These stop starting:** $stops. They start from the EFI partition on this disk, which goes too. Whatever of theirs is on another disk stays, but won't start until it's repaired." })
-        "**Back up what you want to keep first.** A BitLocker recovery key won't help afterwards: an erased drive has nothing left to unlock."
-        $(if ($others.Count) { "**$(if ($stops) { 'What''s stored on other disks stays' } else { 'Other disks stay as they are' }):** $($others -join ', ')." } else { "This PC has no other disk, so nothing else is left to keep a copy on." })
-        "**Nothing is erased yet.** hop only makes the installer. The Linux installer erases the disk when you choose that there, after the PC restarts. Undo works until then."
-    ) | Where-Object { $_ }
-    $plan
 }
 
 # Checked again when the install starts: the window could have been open for a while.
