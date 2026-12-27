@@ -281,7 +281,7 @@ function Get-Catalog {
             Kind = 'fedora'; Edition = 'Workstation'; Manual = 'Manual disk configuration'; Steps = $AnacondaSteps
             FullDisk = (Get-FullDiskBoot 'dracut') + @{ IsoGB = 3; Steps = $AnacondaErase }
             SecondDisk = @{ EspLinuxMB = 0; Steps = $AnacondaSecondDisk; Notes = @("Afterwards this PC starts Fedora, from that disk. Its menu lists Windows too.") } })
-        New-Entry 'fedora-kde' 'Fedora KDE' 'Windows-like, up to date' 'fedoraproject.org' '#1D99F3' 'fedora' ((Get-DracutBoot 'boot/grub2') + @{
+        New-Entry 'fedora-kde' 'Fedora KDE' 'Windows-like' 'fedoraproject.org' '#1D99F3' 'fedora' ((Get-DracutBoot 'boot/grub2') + @{
             Kind = 'fedora'; Edition = 'KDE'; Manual = 'Manual disk configuration'
             Steps = @('In the **Welcome Center** window, click **Install to Hard Drive**, then pick your language.') + @($AnacondaSteps | Select-Object -Skip 2)
             Notes = @("Its first start opens its own setup, where you make your account: click **Begin Setup**.") })
