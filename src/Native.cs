@@ -195,7 +195,7 @@ namespace Hop
         static readonly DevPropKey DevKeyRemovalPolicy = new DevPropKey
         {
             fmtid = new Guid(0xa45c254e, 0xdf1c, 0x4efd, 0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0),
-            pid = 31,
+            pid = 33,
         };
         static readonly DevPropKey DevKeyParent = new DevPropKey
         {
@@ -228,7 +228,7 @@ namespace Hop
             if (cr == 0x25) return null;
             if (cr != 0) throw new InvalidOperationException($"CM_Get_DevNode_Property failed for {instanceId} (CR 0x{cr:X}).");
 
-            if (propType == 7 && buf.Length >= 4) return BitConverter.ToUInt32(buf, 0); // DEVPROP_TYPE_UINT32
+            if ((propType == 6 || propType == 7) && buf.Length >= 4) return BitConverter.ToUInt32(buf, 0); // DEVPROP_TYPE_INT32 / UINT32
             if (propType == 18) return Encoding.Unicode.GetString(buf, 0, (int)size).TrimEnd('\0'); // DEVPROP_TYPE_STRING
             return null;
         }

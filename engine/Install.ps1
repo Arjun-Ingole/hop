@@ -193,19 +193,11 @@ function Get-StartupInfo {
         $roomPhase = Get-RoomPhase
         $roomState = Read-RoomState
         $shrinkPhase = try { Get-ShrinkPhase } catch { Write-Log "Could not check the shrink's record: $($_.Exception.Message)"; $null }
-        # C: can't always be measured, for example when it isn't NTFS and hop is here for another drive. Windows can
-        # also take minutes to say how far it shrinks, so kick off the background WMI query now so it runs in parallel
-        # with the rest of startup, and only wait briefly at the end before showing the estimate and letting the window open.
+        # C: can't always be measured, for example when it isn't NTFS and hop is here for another drive.
+        # Windows' GetSupportedSize also serializes other Storage WMI calls while it runs, so finish
+        # all fast disk/drive/leftover reads FIRST, then start the async size query at the end and wait
+        # only briefly before returning the estimate so the first screen opens right away.
         $measureC = $status -eq 'none' -and $roomPhase -ne 'continue' -and $shrinkPhase -notin @('done', 'waiting')
-        if ($measureC) {
-            try {
-                $winPart = Get-WindowsPartition
-                if ($winPart -and $winPart.PSObject.Properties['AccessPaths']) {
-                    $sizeKey = Get-SizeQueryKey $winPart
-                    if (-not $SizeQueries.ContainsKey($sizeKey)) { $SizeQueries[$sizeKey] = Start-SizeQuery $winPart }
-                }
-            } catch { }
-        }
         $volIndex = Get-CachedVolumeIndex
         $sysLetter = $env:SystemDrive.TrimEnd(':').ToUpperInvariant()
         $volume = if ($volIndex.IsReal -and $volIndex.ByLetter.ContainsKey($sysLetter)) { $volIndex.ByLetter[$sysLetter] } else { Get-Volume -DriveLetter $sysLetter }
@@ -217,6 +209,11 @@ function Get-StartupInfo {
         # Only while there's nothing of hop's own in the way: Undo and Clean up come first, and take theirs with them.
         $oldStartup = if ($status -eq 'none') { try { Get-OldStartup | Select-Object MB, Items, Selection } catch { Write-Log "Could not look for old startup files: $($_.Exception.Message)"; $null } }
         $other = try { Get-OtherSystem | Select-Object Name, SizeGB, OnWindowsDisk, Kept, PartitionList, Selection } catch { Write-Log "Could not look for another Linux: $($_.Exception.Message)"; $null }
+        $startupToRestore = if ($status -eq 'none') { try { Get-StartupToRestore | Select-Object MB, Items, Selection } catch { Write-Log "Could not look for copies of startup files: $($_.Exception.Message)"; $null } }
+        $oldDownloads = try { Get-OldDownloads | Select-Object GB, Items, Selection } catch { Write-Log "Could not look for old downloads: $($_.Exception.Message)"; $null }
+        $espMistyped = [bool]$(try { Find-MistypedEsp } catch { Write-Log "Could not check the EFI partition's type: $($_.Exception.Message)"; $null })
+        $leftovers = @(if ($status -ne 'none') { try { Get-LeftoverList | Select-Object -Unique } catch { Write-Log "Could not list what hop left: $($_.Exception.Message)" } })
+        $downloadDrives = @(try { Get-DownloadDrives } catch { Write-Log "Could not list the drives for the download: $($_.Exception.Message)" })
         $space = if ($measureC) {
             try { Get-SpaceInfo '' $StartupSizeWaitSeconds -Join } catch {
                 if ("$($_.Exception.Data['ErrorId'])" -eq 'hop.SizePending') { Write-Log "Windows is still working out how far C: shrinks, so it shows its estimate for now." }
@@ -259,18 +256,18 @@ function Get-StartupInfo {
             RoomTriedLetter = $(try { Get-RoomTriedLetter } catch { $null })
             Other     = $other
             OldStartup = $oldStartup
-            StartupToRestore = $(if ($status -eq 'none') { try { Get-StartupToRestore | Select-Object MB, Items, Selection } catch { Write-Log "Could not look for copies of startup files: $($_.Exception.Message)"; $null } })
-            OldDownloads = $(try { Get-OldDownloads | Select-Object GB, Items, Selection } catch { Write-Log "Could not look for old downloads: $($_.Exception.Message)"; $null })
-            EspMistyped = [bool]$(try { Find-MistypedEsp } catch { Write-Log "Could not check the EFI partition's type: $($_.Exception.Message)"; $null })
+            StartupToRestore = $startupToRestore
+            OldDownloads = $oldDownloads
+            EspMistyped = $espMistyped
             Status    = $status
-            Leftovers = @(if ($status -ne 'none') { try { Get-LeftoverList | Select-Object -Unique } catch { Write-Log "Could not list what hop left: $($_.Exception.Message)" } })
+            Leftovers = $leftovers
             State     = $state
             CameBack  = $status -eq 'ready' -and (Test-CameBack $state)
             SecureBoot = Test-SecureBoot
             BitLockerOn = Test-BitLockerOn
             BootKey   = Get-BootMenuKey
             Drives    = $drives
-            DownloadDrives = @(try { Get-DownloadDrives } catch { Write-Log "Could not list the drives for the download: $($_.Exception.Message)" })
+            DownloadDrives = $downloadDrives
             RoomLetter = $roomState.Drive -replace ':', ''
             StateLetter = $stateLetter
             StateDiskMissing = $state -and $null -eq $stateDisk
