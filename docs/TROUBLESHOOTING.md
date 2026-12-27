@@ -76,7 +76,7 @@ If the installed Linux has the same problem, do the same in its boot menu, then 
 
 ## "Doesn't start with Secure Boot on"
 
-Arch, CachyOS, NixOS, Omarchy and Pop!_OS need Secure Boot off. Pick the system, click **Turn off Secure Boot**, then **Restart to BIOS**. Find Secure Boot, set it to Disabled, save and exit, then open hop again. If hop can't restart into the BIOS, restart yourself and tap **Delete**, **F2** or **F10** as the PC starts.
+Arch, CachyOS, Kali Linux, NixOS, Omarchy and Pop!_OS need Secure Boot off. Pick the system, click **Turn off Secure Boot**, then **Restart to BIOS**. Find Secure Boot, set it to Disabled, save and exit, then open hop again. If hop can't restart into the BIOS, restart yourself and tap **Delete**, **F2** or **F10** as the PC starts.
 
 ## "This ISO is built for ARM64 PCs"
 

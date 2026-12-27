@@ -38,6 +38,10 @@ Most of these run Steam, and Steam runs many Windows games. Games with strict an
 
 **Arch Linux** starts at a text prompt and you build up from there. **Omarchy** is Arch with a keyboard-driven desktop already set up. **NixOS** is set up from one file you edit, so you can copy your whole system to another PC or go back to how it was yesterday. All three need Secure Boot off. Not for beginners.
 
+## For security testing
+
+**Kali Linux** comes with the tools security testers use. It's made for that job, not for everyday use. It needs Secure Boot off.
+
 ## Older PC
 
 **Xubuntu** or **Linux Mint Xfce**. They're lighter than the rest.
@@ -56,8 +60,8 @@ When a system says **Needs Secure Boot off**, it will only start once you've tur
 
 | | Systems |
 | --- | --- |
-| **Needs Secure Boot off** | Arch, CachyOS, NixOS, Omarchy, Pop!_OS |
-| **Can't go on a second disk yet** | Debian, CachyOS, NixOS, Fedora KDE, Linux Mint (all three), Zorin OS, Omarchy |
+| **Needs Secure Boot off** | Arch, CachyOS, Kali, NixOS, Omarchy, Pop!_OS |
+| **Can't go on a second disk yet** | Debian, CachyOS, Kali, NixOS, Fedora KDE, Linux Mint (all three), Zorin OS, Omarchy |
 | **Needs BitLocker fully off** | Omarchy |
 | **Can replace Windows** | Ubuntu, Xubuntu, Ubuntu Budgie, Ubuntu Cinnamon, Edubuntu, Ubuntu Studio, Zorin OS, Fedora Workstation, Ultramarine, elementary OS, Debian, Arch, Omarchy |
 
