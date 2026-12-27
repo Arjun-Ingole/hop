@@ -3,26 +3,33 @@
 function Invoke-Install([string]$DistroId, [string]$IsoPath, [int]$LinuxGB, [string]$Target, [string]$DownloadDrive, [switch]$FullDisk) {
     Set-Stage 0
     Set-Status 'Checking this PC...'
-    Test-System
-    if ((Get-InstallStatus) -ne 'none') { throw 'hop found changes from an earlier attempt. Clean them up first.' }
-    $distro = Get-Distro $DistroId $IsoPath
-    Assert-SecureBootAllows $distro
-    Assert-FirmwareAccess
-    Assert-DriveUsable $Target
-    Assert-StateRoom
-    # Replacing Windows only needs the installer, which the Linux installer later erases along with the rest.
-    $strategy = $distro.Strategy
-    if ($FullDisk) {
-        Assert-FullDisk $distro
-        $LinuxGB = 0
-        $strategy = 'freespace'
-    } else {
-        Assert-SystemFitsDrive $distro $Target $IsoPath
-        Assert-SystemFitsSpace $distro $LinuxGB
-        Assert-NoBitLocker $distro $Target
+    $checked = Use-ReadCache {
+        Test-System
+        if ((Get-InstallStatus) -ne 'none') { throw 'hop found changes from an earlier attempt. Clean them up first.' }
+        $d = Get-Distro $DistroId $IsoPath
+        Assert-SecureBootAllows $d
+        Assert-FirmwareAccess
+        Assert-DriveUsable $Target
+        Assert-StateRoom
+        # Replacing Windows only needs the installer, which the Linux installer later erases along with the rest.
+        $s = $d.Strategy
+        $gb = $LinuxGB
+        if ($FullDisk) {
+            Assert-FullDisk $d
+            $gb = 0
+            $s = 'freespace'
+        } else {
+            Assert-SystemFitsDrive $d $Target $IsoPath
+            Assert-SystemFitsSpace $d $gb
+            Assert-NoBitLocker $d $Target
+        }
+        # Before the download, not after it: a full or blocked EFI partition is no better for an hour's wait.
+        Assert-EspReady $d $Target -FullDisk:$FullDisk
+        [pscustomobject]@{ Distro = $d; Strategy = $s; LinuxGB = $gb }
     }
-    # Before the download, not after it: a full or blocked EFI partition is no better for an hour's wait.
-    Assert-EspReady $distro $Target -FullDisk:$FullDisk
+    $distro = $checked.Distro
+    $strategy = $checked.Strategy
+    $LinuxGB = $checked.LinuxGB
     $diskChanged = $false
     $hold = $null
 
@@ -178,84 +185,96 @@ function Get-StartupInfo {
         if (Test-Path -LiteralPath $ShrinkLeftPath) { Write-Log 'The shrink tool''s folder may still be on the EFI partition, so hop looks again.'; Clear-OfflineShrink }
         try { if (@(Get-ShrinkEntries).Count) { Write-Log 'Found the shrink tool with no record of it, so it goes.'; Clear-OfflineShrink } } catch { Write-Log "Could not look for the shrink tool: $($_.Exception.Message)" }
     }
-    $status = Get-InstallStatus
-    # Only for a new install: what stops an install must not stop someone undoing one.
-    if ($status -eq 'none') { Test-System }
-    $state = Read-State
-    $roomPhase = Get-RoomPhase
-    $roomState = Read-RoomState
-    $shrinkPhase = try { Get-ShrinkPhase } catch { Write-Log "Could not check the shrink's record: $($_.Exception.Message)"; $null }
-    # C: can't always be measured, for example when it isn't NTFS and hop is here for another drive. Windows can
-    # also take minutes to say how far it shrinks, so hop doesn't wait for that here: C: shows its estimate, and
-    # choosing it waits for the same answer, which goes on being worked out meanwhile. Skip it altogether when
-    # hop is opening straight to Restart, Undo, Clean up or finishing Make room / shrink.
-    $measureC = $status -eq 'none' -and $roomPhase -ne 'continue' -and $shrinkPhase -notin @('done', 'waiting')
-    $space = if ($measureC) {
-        try { Get-SpaceInfo '' $StartupSizeWaitSeconds -Join } catch {
-            if ("$($_.Exception.Data['ErrorId'])" -eq 'hop.SizePending') { Write-Log "Windows is still working out how far C: shrinks, so it shows its estimate for now." }
-            else { Write-Log "Could not measure C:: $($_.Exception.Message)" }
-            $null
+    Use-ReadCache {
+        $status = Get-InstallStatus
+        # Only for a new install: what stops an install must not stop someone undoing one.
+        if ($status -eq 'none') { Test-System }
+        $state = Read-State
+        $roomPhase = Get-RoomPhase
+        $roomState = Read-RoomState
+        $shrinkPhase = try { Get-ShrinkPhase } catch { Write-Log "Could not check the shrink's record: $($_.Exception.Message)"; $null }
+        # C: can't always be measured, for example when it isn't NTFS and hop is here for another drive. Windows can
+        # also take minutes to say how far it shrinks, so kick off the background WMI query now so it runs in parallel
+        # with the rest of startup, and only wait briefly at the end before showing the estimate and letting the window open.
+        $measureC = $status -eq 'none' -and $roomPhase -ne 'continue' -and $shrinkPhase -notin @('done', 'waiting')
+        if ($measureC) {
+            try {
+                $winPart = Get-WindowsPartition
+                if ($winPart -and $winPart.PSObject.Properties['AccessPaths']) {
+                    $sizeKey = Get-SizeQueryKey $winPart
+                    if (-not $SizeQueries.ContainsKey($sizeKey)) { $SizeQueries[$sizeKey] = Start-SizeQuery $winPart }
+                }
+            } catch { }
         }
-    }
-    $volume = Get-Volume -DriveLetter $env:SystemDrive.TrimEnd(':')
-    $disk = if ($space) { Get-Disk -Number $space.Partition.DiskNumber }
-    $stuck = if ($space) { Get-StuckGB $volume.SizeRemaining $space } else { 0 }
-    # Working this out takes a moment, and only matters when a lot is stuck.
-    $blocker = if ($stuck -ge 20) { Get-ShrinkBlocker $space.Partition -Reuse }
-    $drives = @(try { Get-DriveTargets } catch { Write-Log "Could not list the drives: $($_.Exception.Message)" })
-    $windowsRow = $drives | Where-Object Id -eq '' | Select-Object -First 1
-    if ($windowsRow -and $space) {
-        $windowsRow.UsableGB = $space.UsableGB; $windowsRow.StuckGB = $stuck; $windowsRow.Estimated = $false
-        $windowsRow.TailFreeGB = [int][math]::Floor($space.TailFree / 1GB)
-        $windowsRow.ShrinkBlocker = $blocker; $windowsRow.BlockerKind = Get-BlockerKind $blocker
-    }
-    $stateDisk = if ($state) { Get-StateDisk $state }
-    # Free space gives no drive anything back. An older file can only mean C:.
-    $stateLetter = $null
-    if ($state) { $stateLetter = if ($state.TargetOffset) { $state.TargetLetter } else { $env:SystemDrive.TrimEnd(':') } }
-    # Only while there's nothing of hop's own in the way: Undo and Clean up come first, and take theirs with them.
-    $oldStartup = if ($status -eq 'none') { try { Get-OldStartup | Select-Object MB, Items, Selection } catch { Write-Log "Could not look for old startup files: $($_.Exception.Message)"; $null } }
-    $other = try { Get-OtherSystem | Select-Object Name, SizeGB, OnWindowsDisk, Kept, PartitionList, Selection } catch { Write-Log "Could not look for another Linux: $($_.Exception.Message)"; $null }
-    [pscustomobject]@{
-        # C: on its own, for when the drives can't be listed.
-        WindowsFallback = [pscustomobject]@{
-            Id = ''; Kind = 'volume'; Letter = $env:SystemDrive.TrimEnd(':'); Title = "Drive $env:SystemDrive"; OnWindowsDisk = $true
-            # With no figures, it has to say it couldn't measure, not that the drive is full.
-            Estimated = -not $space
-            DiskName  = Get-DiskLabel $disk
-            SizeGB    = [int][math]::Floor($space.Partition.Size / 1GB)
-            UsedGB    = [int][math]::Ceiling(($volume.Size - $volume.SizeRemaining) / 1GB)
-            TailFreeGB = [int][math]::Floor($space.TailFree / 1GB)
-            UsableGB  = $space.UsableGB
-            StuckGB   = $stuck
-            ShrinkBlocker = $blocker
-            BlockerKind = Get-BlockerKind $blocker
+        $volIndex = Get-CachedVolumeIndex
+        $sysLetter = $env:SystemDrive.TrimEnd(':').ToUpperInvariant()
+        $volume = if ($volIndex.IsReal -and $volIndex.ByLetter.ContainsKey($sysLetter)) { $volIndex.ByLetter[$sysLetter] } else { Get-Volume -DriveLetter $sysLetter }
+        $drives = @(try { Get-DriveTargets } catch { Write-Log "Could not list the drives: $($_.Exception.Message)" })
+        $stateDisk = if ($state) { Get-StateDisk $state }
+        # Free space gives no drive anything back. An older file can only mean C:.
+        $stateLetter = $null
+        if ($state) { $stateLetter = if ($state.TargetOffset) { $state.TargetLetter } else { $env:SystemDrive.TrimEnd(':') } }
+        # Only while there's nothing of hop's own in the way: Undo and Clean up come first, and take theirs with them.
+        $oldStartup = if ($status -eq 'none') { try { Get-OldStartup | Select-Object MB, Items, Selection } catch { Write-Log "Could not look for old startup files: $($_.Exception.Message)"; $null } }
+        $other = try { Get-OtherSystem | Select-Object Name, SizeGB, OnWindowsDisk, Kept, PartitionList, Selection } catch { Write-Log "Could not look for another Linux: $($_.Exception.Message)"; $null }
+        $space = if ($measureC) {
+            try { Get-SpaceInfo '' $StartupSizeWaitSeconds -Join } catch {
+                if ("$($_.Exception.Data['ErrorId'])" -eq 'hop.SizePending') { Write-Log "Windows is still working out how far C: shrinks, so it shows its estimate for now." }
+                else { Write-Log "Could not measure C:: $($_.Exception.Message)" }
+                $null
+            }
         }
-        RoomPhase = $roomPhase
-        RoomAside = $(try { Get-RoomAside } catch { Write-Log "Could not check what Make room set aside: $($_.Exception.Message)" })
-        RoomWantedGB = [int]$roomState.WantedLinuxGB
-        RoomNotice = $(try { Get-RoomNotice } catch { Write-Log "Could not check Make room's record: $($_.Exception.Message)" })
-        ShrinkPhase = $shrinkPhase
-        ShrinkWantedGB = [int](Read-ShrinkState).WantedLinuxGB
-        ShrinkReady = [bool](Test-ShrinkAvailable)
-        RoomTriedLetter = $(try { Get-RoomTriedLetter } catch { $null })
-        Other     = $other
-        OldStartup = $oldStartup
-        StartupToRestore = $(if ($status -eq 'none') { try { Get-StartupToRestore | Select-Object MB, Items, Selection } catch { Write-Log "Could not look for copies of startup files: $($_.Exception.Message)"; $null } })
-        OldDownloads = $(try { Get-OldDownloads | Select-Object GB, Items, Selection } catch { Write-Log "Could not look for old downloads: $($_.Exception.Message)"; $null })
-        EspMistyped = [bool]$(try { Find-MistypedEsp } catch { Write-Log "Could not check the EFI partition's type: $($_.Exception.Message)"; $null })
-        Status    = $status
-        Leftovers = @(if ($status -ne 'none') { try { Get-LeftoverList | Select-Object -Unique } catch { Write-Log "Could not list what hop left: $($_.Exception.Message)" } })
-        State     = $state
-        CameBack  = $status -eq 'ready' -and (Test-CameBack $state)
-        SecureBoot = Test-SecureBoot
-        BitLockerOn = Test-BitLockerOn
-        BootKey   = Get-BootMenuKey
-        Drives    = $drives
-        DownloadDrives = @(try { Get-DownloadDrives } catch { Write-Log "Could not list the drives for the download: $($_.Exception.Message)" })
-        RoomLetter = $roomState.Drive -replace ':', ''
-        StateLetter = $stateLetter
-        StateDiskMissing = $state -and $null -eq $stateDisk
+        $disk = if ($space) { Get-CachedDisk $space.Partition.DiskNumber }
+        $stuck = if ($space) { Get-StuckGB $volume.SizeRemaining $space } else { 0 }
+        # Working this out takes a moment, and only matters when a lot is stuck.
+        $blocker = if ($stuck -ge 20) { Get-ShrinkBlocker $space.Partition -Reuse }
+        $windowsRow = $drives | Where-Object Id -eq '' | Select-Object -First 1
+        if ($windowsRow -and $space) {
+            $windowsRow.UsableGB = $space.UsableGB; $windowsRow.StuckGB = $stuck; $windowsRow.Estimated = $false
+            $windowsRow.TailFreeGB = [int][math]::Floor($space.TailFree / 1GB)
+            $windowsRow.ShrinkBlocker = $blocker; $windowsRow.BlockerKind = Get-BlockerKind $blocker
+        }
+        [pscustomobject]@{
+            # C: on its own, for when the drives can't be listed.
+            WindowsFallback = [pscustomobject]@{
+                Id = ''; Kind = 'volume'; Letter = $env:SystemDrive.TrimEnd(':'); Title = "Drive $env:SystemDrive"; OnWindowsDisk = $true
+                # With no figures, it has to say it couldn't measure, not that the drive is full.
+                Estimated = -not $space
+                DiskName  = Get-DiskLabel $disk
+                SizeGB    = [int][math]::Floor($space.Partition.Size / 1GB)
+                UsedGB    = [int][math]::Ceiling(($volume.Size - $volume.SizeRemaining) / 1GB)
+                TailFreeGB = [int][math]::Floor($space.TailFree / 1GB)
+                UsableGB  = $space.UsableGB
+                StuckGB   = $stuck
+                ShrinkBlocker = $blocker
+                BlockerKind = Get-BlockerKind $blocker
+            }
+            RoomPhase = $roomPhase
+            RoomAside = $(try { Get-RoomAside } catch { Write-Log "Could not check what Make room set aside: $($_.Exception.Message)" })
+            RoomWantedGB = [int]$roomState.WantedLinuxGB
+            RoomNotice = $(try { Get-RoomNotice } catch { Write-Log "Could not check Make room's record: $($_.Exception.Message)" })
+            ShrinkPhase = $shrinkPhase
+            ShrinkWantedGB = [int](Read-ShrinkState).WantedLinuxGB
+            ShrinkReady = [bool](Test-ShrinkAvailable)
+            RoomTriedLetter = $(try { Get-RoomTriedLetter } catch { $null })
+            Other     = $other
+            OldStartup = $oldStartup
+            StartupToRestore = $(if ($status -eq 'none') { try { Get-StartupToRestore | Select-Object MB, Items, Selection } catch { Write-Log "Could not look for copies of startup files: $($_.Exception.Message)"; $null } })
+            OldDownloads = $(try { Get-OldDownloads | Select-Object GB, Items, Selection } catch { Write-Log "Could not look for old downloads: $($_.Exception.Message)"; $null })
+            EspMistyped = [bool]$(try { Find-MistypedEsp } catch { Write-Log "Could not check the EFI partition's type: $($_.Exception.Message)"; $null })
+            Status    = $status
+            Leftovers = @(if ($status -ne 'none') { try { Get-LeftoverList | Select-Object -Unique } catch { Write-Log "Could not list what hop left: $($_.Exception.Message)" } })
+            State     = $state
+            CameBack  = $status -eq 'ready' -and (Test-CameBack $state)
+            SecureBoot = Test-SecureBoot
+            BitLockerOn = Test-BitLockerOn
+            BootKey   = Get-BootMenuKey
+            Drives    = $drives
+            DownloadDrives = @(try { Get-DownloadDrives } catch { Write-Log "Could not list the drives for the download: $($_.Exception.Message)" })
+            RoomLetter = $roomState.Drive -replace ':', ''
+            StateLetter = $stateLetter
+            StateDiskMissing = $state -and $null -eq $stateDisk
+        }
     }
 }
 
@@ -484,7 +503,7 @@ function Invoke-Cleanup([switch]$InstallerOnly) {
     $removing = @(@($hopPartitions | ForEach-Object { $_.Partition }) + $leftovers)
     # A Linux installer told to put its boot loader on hop's partition now starts from there, so that one stays as it is.
     # Only while there's a Linux left for it to start, though: with none on any disk, that loader starts nothing (issue #21).
-    $loaders = @(Get-LinuxLoaders @($removing | ForEach-Object { $_.DiskNumber } | Sort-Object -Unique))
+    $loaders = @(if ($removing.Count) { Get-LinuxLoaders @($removing | ForEach-Object { $_.DiskNumber } | Sort-Object -Unique) })
     $startsLinux = @(if ($loaders.Count -and (Test-LinuxStays $removing)) { $loaders | ForEach-Object { $_.PartitionGuid } })
     foreach ($partition in @($removing | Where-Object { $_.Guid -and $startsLinux -contains $_.Guid })) {
         Write-Log "Kept partition $($partition.Guid): Linux starts from it."

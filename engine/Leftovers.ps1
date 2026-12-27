@@ -72,12 +72,19 @@ function Get-LinuxPresence {
     $seen = @{ Any = $false; Certain = $true }
     $uuids = New-Object Collections.ArrayList
     $unknown = { param($why) $seen.Any = $true; $seen.Certain = $false; Write-Log "Taken as a Linux hop can't identify: $why" }
-    $disks = @(Get-Disk)
+    $disks = @(Get-CachedDisks)
     # One hop put Linux on before, and that isn't plugged in now.
     if (@(Get-LinuxDisks | Where-Object { $_ -notin @($disks | ForEach-Object { $_.Guid }) }).Count) { & $unknown 'a disk that isn''t connected' }
     foreach ($disk in $disks) {
         if ($disk.IsOffline) { & $unknown "disk $($disk.Number), which is offline"; continue }
-        $partitions = @(try { Get-Partition -DiskNumber $disk.Number } catch {
+        $partitions = @(try {
+                if ($null -ne $script:ReadCache -and $script:ReadCache.ContainsKey("Parts:$($disk.Number)")) { $script:ReadCache["Parts:$($disk.Number)"] }
+                else {
+                    $p = @(Get-Partition -DiskNumber $disk.Number)
+                    if ($null -ne $script:ReadCache) { $script:ReadCache["Parts:$($disk.Number)"] = $p }
+                    $p
+                }
+            } catch {
                 if ("$($_.CategoryInfo.Category)" -ne 'ObjectNotFound') { & $unknown "disk $($disk.Number): $($_.Exception.Message)" }
             })
         if (-not $partitions.Count) {
@@ -98,7 +105,7 @@ function Get-LinuxPresence {
             if ($uuid) { [void]$uuids.Add($uuid) } else { & $unknown "partition $($partition.PartitionNumber) on disk $($disk.Number)" }
         }
     }
-    foreach ($letter in @(Get-Volume -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter -and "$($_.DriveType)" -eq 'Fixed' } | ForEach-Object { $_.DriveLetter })) {
+    foreach ($letter in @((Get-CachedVolumeIndex).All | Where-Object { $_.DriveLetter -and "$($_.DriveType)" -eq 'Fixed' } | ForEach-Object { $_.DriveLetter })) {
         if (Test-LinuxInFiles $letter) { & $unknown "files on drive $letter`:" }
     }
     [pscustomobject]@{ Any = $seen.Any; Certain = $seen.Certain; Uuids = @($uuids) }
@@ -122,10 +129,10 @@ function Get-OldStartup {
     # Not a guess: only the one Windows itself says it starts from.
     if (-not $windowsEsp.IsSystem) { return }
     $esp = $windowsEsp.Guid
-    $entries = @(Get-BootEntries)
+    $entries = @(Get-CachedBootEntries)
     if (-not (Test-WindowsStartsItself $esp $entries)) { return }
     $linux = Get-LinuxPresence
-    $guids = @(Get-Partition -ErrorAction SilentlyContinue | ForEach-Object { $_.Guid } | Where-Object { $_ })
+    $guids = @(Get-CachedAllPartitions | ForEach-Object { $_.Guid } | Where-Object { $_ })
     $onEsp = @($entries | Where-Object { $_.PartitionGuid -eq $esp -and $_.Path -match $LinuxLoaderPattern -and $_.Description -notmatch $EntryPattern })
     $found = Use-Esp {
         param($root)
@@ -325,12 +332,13 @@ function Test-FatHead([byte[]]$Head) {
 # bios-grub (issue #36). The firmware doesn't mind, so Windows still starts, but Windows can't open it any more. It's the
 # one this Windows really started from, by the firmware's own word, and it has to hold the file system it should.
 function Find-MistypedEsp {
-    if (@(Get-Partition -ErrorAction SilentlyContinue | Where-Object { $_.GptType -eq $EspType -and $_.IsSystem }).Count) { return }
+    $allParts = @(Get-CachedAllPartitions)
+    if (@($allParts | Where-Object { $_.GptType -eq $EspType -and $_.IsSystem }).Count) { return }
     $current = try { Get-BootCurrent } catch { $null }
     if ($null -eq $current) { return }
-    $entry = @(Get-BootEntries | Where-Object { $_.Number -eq [int]$current -and $_.Path -like '\EFI\Microsoft\Boot\bootmgfw.efi' }) | Select-Object -First 1
+    $entry = @(Get-CachedBootEntries | Where-Object { $_.Number -eq [int]$current -and $_.Path -like '\EFI\Microsoft\Boot\bootmgfw.efi' }) | Select-Object -First 1
     if (-not $entry -or -not $entry.PartitionGuid) { return }
-    $match = @(Get-Partition -ErrorAction SilentlyContinue | Where-Object { $_.Guid -eq $entry.PartitionGuid })
+    $match = @($allParts | Where-Object { $_.Guid -eq $entry.PartitionGuid })
     # A cloned disk has the same IDs, and then it can't be told which one it was.
     if ($match.Count -ne 1) { return }
     $partition = $match[0]

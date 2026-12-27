@@ -90,3 +90,89 @@ function Get-SystemTool([string]$Name) { Join-Path $env:SystemRoot "System32\$Na
 $LinuxSignatures = @('ext', 'btrfs', 'xfs', 'luks', 'lvm', 'swap')   # from [Hop.DiskProbe]
 $EspType = '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
 $BasicDataType = '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
+
+# --- Request-scoped read-only snapshot cache -----------------------------
+# Caches Storage/CIM/firmware reads within a single read-only query (such as Get-StartupInfo or
+# Get-Warnings). Cleared in finally so cached disk facts are never used to decide a write or delete.
+$script:ReadCache = $null
+
+function Use-ReadCache([scriptblock]$Action) {
+    if ($null -ne $script:ReadCache) { return (& $Action) }
+    $script:ReadCache = @{}
+    try { & $Action } finally { $script:ReadCache = $null }
+}
+
+function Get-CachedDisks {
+    if ($null -eq $script:ReadCache) { return @(Get-Disk) }
+    if (-not $script:ReadCache.ContainsKey('Disks')) { $script:ReadCache['Disks'] = @(Get-Disk) }
+    $script:ReadCache['Disks']
+}
+
+function Get-CachedDisk([int]$Number) {
+    if ($null -ne $script:ReadCache) {
+        $found = @(Get-CachedDisks | Where-Object Number -eq $Number) | Select-Object -First 1
+        if ($found) { return $found }
+    }
+    Get-Disk -Number $Number
+}
+
+function Get-CachedPartitions([int]$DiskNumber) {
+    if ($null -eq $script:ReadCache) { return @(Get-Partition -DiskNumber $DiskNumber -ErrorAction SilentlyContinue) }
+    $key = "Parts:$DiskNumber"
+    if (-not $script:ReadCache.ContainsKey($key)) {
+        $script:ReadCache[$key] = @(Get-Partition -DiskNumber $DiskNumber -ErrorAction SilentlyContinue)
+    }
+    $script:ReadCache[$key]
+}
+
+function Get-CachedAllPartitions {
+    if ($null -eq $script:ReadCache) { return @(Get-Partition -ErrorAction SilentlyContinue) }
+    if (-not $script:ReadCache.ContainsKey('AllParts')) {
+        $script:ReadCache['AllParts'] = @(Get-Partition -ErrorAction SilentlyContinue)
+    }
+    $script:ReadCache['AllParts']
+}
+
+function New-VolumeIndex($Volumes) {
+    $byLetter = @{}
+    $byPath = @{}
+    $real = $false
+    foreach ($v in @($Volumes)) {
+        if (-not $v) { continue }
+        if ($v.Path -and $v.Path -like '\\?\Volume*') { $real = $true }
+        if ($v.DriveLetter -and $v.DriveLetter -ne [char]0) { $byLetter[([string]$v.DriveLetter).ToUpperInvariant()] = $v }
+        foreach ($p in @($v.Path, $v.UniqueId)) {
+            if ($p) { $byPath[($p.TrimEnd('\') + '\').ToLowerInvariant()] = $v }
+        }
+    }
+    [pscustomobject]@{ All = @($Volumes); ByLetter = $byLetter; ByPath = $byPath; IsReal = $real }
+}
+
+function Get-CachedVolumeIndex {
+    if ($null -eq $script:ReadCache) { return New-VolumeIndex @(Get-Volume -ErrorAction SilentlyContinue) }
+    if (-not $script:ReadCache.ContainsKey('Volumes')) {
+        $script:ReadCache['Volumes'] = New-VolumeIndex @(Get-Volume -ErrorAction SilentlyContinue)
+    }
+    $script:ReadCache['Volumes']
+}
+
+function Find-VolumeInIndex($Index, $Partition) {
+    if (-not $Partition) { return $null }
+    if ($Index -and $Index.IsReal -and $Partition.PSObject.Properties['AccessPaths']) {
+        $letter = if ($Partition.DriveLetter -and $Partition.DriveLetter -ne [char]0) { ([string]$Partition.DriveLetter).ToUpperInvariant() } else { '' }
+        if ($letter -and $Index.ByLetter.ContainsKey($letter)) { return $Index.ByLetter[$letter] }
+        foreach ($ap in @($Partition.AccessPaths)) {
+            if (-not $ap) { continue }
+            $norm = ($ap.TrimEnd('\') + '\').ToLowerInvariant()
+            if ($Index.ByPath.ContainsKey($norm)) { return $Index.ByPath[$norm] }
+        }
+        return $null
+    }
+    try { $Partition | Get-Volume -ErrorAction SilentlyContinue } catch { $null }
+}
+
+function Get-CachedBootEntries {
+    if ($null -eq $script:ReadCache) { return @(Get-BootEntries) }
+    if (-not $script:ReadCache.ContainsKey('BootEntries')) { $script:ReadCache['BootEntries'] = @(Get-BootEntries) }
+    $script:ReadCache['BootEntries']
+}
