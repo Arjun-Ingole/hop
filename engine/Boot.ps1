@@ -296,7 +296,8 @@ function Get-EspShellScript($Distro) {
 # The ISO's own loader in \EFI\BOOT at $Source, under either name. See Hide-IsoLoader.
 function Get-IsoLoader([string]$Source) {
     foreach ($name in 'BOOTX64.EFI', $HiddenLoader) {
-        $path = Join-Path $Source $name
+        # Not Join-Path, which fails on a drive letter PowerShell hasn't noticed yet.
+        $path = [IO.Path]::Combine($Source, $name)
         if (Test-Path -LiteralPath $path) { return $path }
     }
 }
