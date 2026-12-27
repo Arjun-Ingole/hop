@@ -197,7 +197,7 @@ function Get-FullDiskBoot([string]$Family) {
 # UntriedFile: in FullDisk or SecondDisk, a file that means this ISO installs in a way hop hasn't tried there, though it
 #   has next to Windows. RequiredFile is the opposite: without it, hop hasn't tried it there. See Assert-IsoTriedThere.
 # NoBitLocker: its installer refuses a disk with BitLocker on it, even paused. See Assert-NoBitLocker.
-# MinGB: the least its installer accepts, if that's more than $MinLinuxGB.
+# MinGB: the least its installer accepts, or what it needs, if that's more than $MinLinuxGB.
 # Notes: anything more to say under its Steps.
 # BootConfigs and BootEdits: which copied boot files to change, and how (regex = replacement). The first
 #   edit is the one hop can't do without. See Update-BootConfig.
@@ -381,14 +381,16 @@ function Get-Catalog {
         New-UbuntuFlavor 'edubuntu' 'Edubuntu' 'For students' '#A30B00' @{ FullDisk = (Get-FullDiskBoot 'casper') + @{ IsoGB = 7.5; Steps = $UbuntuErase } }
         New-UbuntuFlavor 'ubuntustudio' 'Ubuntu Studio' 'For creators' '#009BF9' @{ FullDisk = (Get-FullDiskBoot 'casper') + @{ IsoGB = 7; Steps = $UbuntuErase } }
         New-Entry 'kali' 'Kali Linux' 'Security testing' 'cdimage.kali.org' '#367BF0' 'kali' ((Get-KaliBoot) + @{
-            Kind = 'kali'; SecureBootOff = $true; Manual = 'Manual'
+            Kind = 'kali'; SecureBootOff = $true; MinGB = 30   # it filled 16 GB, and makes swap and its own startup partition
+            Manual = 'Manual'
             Steps = @(
                 'At the menu that appears after restarting, press Enter on **Graphical install**.'
                 'Pick your language, location and keyboard, then fill in a name for the PC, your name and a password.'
                 'At **Partition disks**, choose **Guided - use the largest continuous free space**. That''s the {GB} GB hop set aside. Then choose **All files in one partition**.'
                 'Choose **Finish partitioning and write changes to disk**. It lists what it formats: only its own new **ESP**, **ext4** and **swap**. Then choose **Yes**.'
                 'Leave **Software selection** as it is, or pick another desktop, then click **Continue**.'
-                "Don't change any other partition. The installer is running from this drive, and Windows is on it.") })
+                "Don't change any other partition. The installer is running from this drive, and Windows is on it.")
+            Notes = @("Its last screen says to remove the installation media. There's nothing to remove, so click **Continue**. Afterwards this PC starts Kali first, and its menu lists **Windows Boot Manager**.") })
         New-Entry 'nixos' 'NixOS' 'Set up from one file' 'nixos.org' '#5277C3' 'nixos' ((Get-NixosBoot) + @{
             Kind = 'nixos'; SecureBootOff = $true; Strategy = 'prepared'; Mode = 'Manual partitioning'; OwnEsp = $true
             Steps = @(
