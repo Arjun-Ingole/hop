@@ -1,11 +1,14 @@
 # --- Disk ----------------------------------------------------------------
 
 function Get-WindowsPartition {
-    try { Get-Partition -DriveLetter $env:SystemDrive.TrimEnd(':') } catch {
+    if ($null -ne $script:ReadCache -and $script:ReadCache.ContainsKey('WinPart')) { return $script:ReadCache['WinPart'] }
+    $part = try { Get-Partition -DriveLetter $env:SystemDrive.TrimEnd(':') } catch {
         if ("$($_.CategoryInfo.Category)" -ne 'ObjectNotFound') { throw }
         Write-Log "Windows doesn't list a partition for $env:SystemDrive`: $($_.Exception.Message)"
         throw (Get-NoWindowsPartitionReason)
     }
+    if ($null -ne $script:ReadCache) { $script:ReadCache['WinPart'] = $part }
+    $part
 }
 
 # Windows runs from somewhere its own disk tools don't list, so hop can't tell where anything is, and mustn't guess (issue #37).
@@ -19,9 +22,9 @@ function Get-NoWindowsPartitionReason {
 function Get-TailFree($Partition, $Partitions = $null, $Disk = $null) {
     $c = if ($Partition) { $Partition } else { Get-WindowsPartition }
     $end = $c.Offset + $c.Size
-    $onDisk = if ($null -ne $Partitions) { $Partitions } else { Get-Partition -DiskNumber $c.DiskNumber }
+    $onDisk = if ($null -ne $Partitions) { $Partitions } else { Get-CachedPartitions $c.DiskNumber }
     $next = $onDisk | Where-Object Offset -gt $c.Offset | Sort-Object Offset | Select-Object -First 1
-    $limit = if ($next) { $next.Offset } else { $(if ($Disk) { $Disk.Size } else { (Get-Disk -Number $c.DiskNumber).Size }) - 2MB }   # GPT keeps a backup at the end
+    $limit = if ($next) { $next.Offset } else { $(if ($Disk) { $Disk.Size } else { (Get-CachedDisk $c.DiskNumber).Size }) - 2MB }   # GPT keeps a backup at the end
     [math]::Max([int64]0, [int64]($limit - $end))
 }
 
@@ -135,12 +138,12 @@ function Assert-DriveLetters([int]$Needed) {
 }
 
 function Get-DriveLetter($Partition) {
-    for ($i = 0; $i -lt 20; $i++) {
+    for ($i = 0; $i -lt 100; $i++) {
         $letter = (Get-Partition -DiskNumber $Partition.DiskNumber -PartitionNumber $Partition.PartitionNumber).DriveLetter
         if ($letter -and $letter -ne [char]0) { return [string]$letter }
         # Asking while Windows is already on it fails harmlessly.
-        if ($i % 4 -eq 0) { try { Add-PartitionAccessPath -DiskNumber $Partition.DiskNumber -PartitionNumber $Partition.PartitionNumber -AssignDriveLetter } catch { } }
-        Start-Sleep -Milliseconds 500
+        if ($i % 10 -eq 0) { try { Add-PartitionAccessPath -DiskNumber $Partition.DiskNumber -PartitionNumber $Partition.PartitionNumber -AssignDriveLetter } catch { } }
+        Start-Sleep -Milliseconds 100
     }
     throw 'Windows did not give the installer partition a drive letter. If every letter is in use, remove a network drive or USB drive and try again.'
 }

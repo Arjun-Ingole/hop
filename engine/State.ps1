@@ -29,11 +29,14 @@ function Test-EmptyPartition($Partition) {
 # out of date. Off the Windows disk, a label alone isn't enough: the format has to match too,
 # so someone's own drive named LINUXBOOT isn't mistaken for hop's.
 function Get-HopPartitions {
+    if ($null -ne $script:ReadCache -and $script:ReadCache.ContainsKey('HopPartitions')) { return $script:ReadCache['HopPartitions'] }
     $windowsDisk = (Get-WindowsPartition).DiskNumber
     $recorded = @((Read-State).Partitions | Where-Object { $_ })
-    foreach ($disk in @(Get-HopDisks)) {
-        foreach ($partition in @(Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue)) {
-            $volume = try { $partition | Get-Volume -ErrorAction SilentlyContinue } catch { $null }
+    # One volume snapshot for this scan instead of a CIM association call per partition.
+    $volIndex = Get-CachedVolumeIndex
+    $found = @(foreach ($disk in @(Get-HopDisks)) {
+        foreach ($partition in @(Get-CachedPartitions $disk.Number)) {
+            $volume = Find-VolumeInIndex $volIndex $partition
             if (-not $volume -or $volume.FileSystemLabel -notin ($InstallerLabels + $BootLabel, $RootLabel, $LiveLabel)) { continue }
             if ($disk.Number -ne $windowsDisk) {
                 $format = if ($volume.FileSystemLabel -in $RootLabel, $LiveLabel) { 'exFAT' } else { 'FAT32' }
@@ -43,7 +46,9 @@ function Get-HopPartitions {
             if (-not $isRecorded -and -not (Test-LooksLikeHops $volume)) { continue }
             [pscustomobject]@{ Partition = $partition; Label = $volume.FileSystemLabel; Letter = $volume.DriveLetter }
         }
-    }
+    })
+    if ($null -ne $script:ReadCache) { $script:ReadCache['HopPartitions'] = $found }
+    $found
 }
 
 # What Clean up would delete, in words, so that it can be shown first.
@@ -172,9 +177,21 @@ function Remove-CasperPartition($State) {
     Remove-PartitionAt $partition.DiskNumber $partition.Offset
 }
 
-function Get-VolumeOf($Partition) { try { $Partition | Get-Volume -ErrorAction SilentlyContinue } catch { $null } }
+function Get-VolumeOf($Partition) {
+    if ($null -ne $script:ReadCache) { return Find-VolumeInIndex (Get-CachedVolumeIndex) $Partition }
+    try { $Partition | Get-Volume -ErrorAction SilentlyContinue } catch { $null }
+}
 
-function Read-PartitionHead($Partition) { [Hop.DiskProbe]::ReadHead($Partition.DiskNumber, [int64]$Partition.Offset) }
+function Read-PartitionHead($Partition) {
+    if ($null -ne $script:ReadCache) {
+        $key = "Head:$($Partition.DiskNumber):$([int64]$Partition.Offset)"
+        if ($script:ReadCache.ContainsKey($key)) { return $script:ReadCache[$key] }
+        $head = [Hop.DiskProbe]::ReadHead($Partition.DiskNumber, [int64]$Partition.Offset)
+        $script:ReadCache[$key] = $head
+        return $head
+    }
+    [Hop.DiskProbe]::ReadHead($Partition.DiskNumber, [int64]$Partition.Offset)
+}
 
 # Partitions hop recorded but may not have got as far as labelling, for example when formatting
 # failed. It takes all of this to count: no file system Windows knows, a type that doesn't say Linux,

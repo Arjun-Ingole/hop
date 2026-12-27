@@ -17,7 +17,7 @@ $LinuxLoaderPattern = '(shim|grub|systemd-boot|refind|limine)[^\\]*\.efi$'
 # disk. Whichever else is named, the Windows disk counts, since Linux Mint starts from there.
 function Get-DiskGuids([object[]]$Disks) {
     foreach ($disk in @(@($Disks) + (Get-WindowsPartition).DiskNumber | Where-Object { $null -ne $_ } | Sort-Object -Unique)) {
-        Get-Partition -DiskNumber $disk -ErrorAction SilentlyContinue | ForEach-Object { $_.Guid }
+        Get-CachedPartitions $disk | ForEach-Object { $_.Guid }
     }
     try { (Get-WindowsEsp).Guid } catch { }
 }
@@ -28,7 +28,7 @@ function Get-DiskGuids([object[]]$Disks) {
 function Get-LinuxLoaders([object[]]$Disks) {
     $onDisk = @(Get-DiskGuids $Disks)
     $hops = @(Get-HopInstallerGuids)
-    $entries = @(try { Get-BootEntries } catch { Write-Log "Could not read startup entries: $($_.Exception.Message)" })
+    $entries = @(try { Get-CachedBootEntries } catch { Write-Log "Could not read startup entries: $($_.Exception.Message)" })
     @($entries | Where-Object {
             $_.PartitionGuid -and $onDisk -contains $_.PartitionGuid -and $_.Path -and
             $_.Path -notlike '\EFI\Microsoft\*' -and $_.Description -notmatch $EntryPattern -and
@@ -67,7 +67,7 @@ function Get-LinuxPartitions($Partitions) {
 function Get-OtherSystem {
     $windowsDisk = (Get-WindowsPartition).DiskNumber
     $known = @(Get-LinuxDisks)
-    $disks = @($windowsDisk) + @(Get-Disk | Where-Object { $_.Number -ne $windowsDisk -and $known -contains $_.Guid } | ForEach-Object { $_.Number })
+    $disks = @($windowsDisk) + @(Get-CachedDisks | Where-Object { $_.Number -ne $windowsDisk -and $known -contains $_.Guid } | ForEach-Object { $_.Number })
     foreach ($disk in $disks) {
         $found = Find-OtherSystem $disk
         if ($found) { return $found }
@@ -76,16 +76,16 @@ function Get-OtherSystem {
 
 # Whether a Linux hop isn't removing could be somewhere else, on another disk or one that's unplugged.
 function Test-LinuxElsewhere([int]$Disk) {
-    $guid = (Get-Disk -Number $Disk).Guid
+    $guid = (Get-CachedDisk $Disk).Guid
     if (@(Get-LinuxDisks | Where-Object { $_ -ne $guid }).Count) { return $true }
-    foreach ($other in @(Get-Disk | Where-Object Number -ne $Disk)) {
-        if (@(Get-LinuxPartitions @(Get-Partition -DiskNumber $other.Number -ErrorAction SilentlyContinue)).Count) { return $true }
+    foreach ($other in @(Get-CachedDisks | Where-Object Number -ne $Disk)) {
+        if (@(Get-LinuxPartitions @(Get-CachedPartitions $other.Number)).Count) { return $true }
     }
     $false
 }
 
 function Get-FileSystemUuid($Partition) {
-    try { [Hop.DiskProbe]::ReadUuid($Partition.DiskNumber, [int64]$Partition.Offset) } catch { $null }
+    try { [Hop.DiskProbe]::IdentifyUuid((Read-PartitionHead $Partition)) } catch { $null }
 }
 
 # The folder directly under \EFI\ that a startup entry starts from, or nothing. Rejects anything that could
@@ -128,14 +128,14 @@ function Get-OwnedEspFolders([string[]]$Folders, $Linux, [int]$Disk) {
 # Linux made its own. Windows' EFI partition is never included. Kept names the startup entries there
 # that can't be tied to this Linux, which stay.
 function Find-OtherSystem([int]$Disk) {
-    $partitions = @(Get-Partition -DiskNumber $Disk -ErrorAction SilentlyContinue)
+    $partitions = @(Get-CachedPartitions $Disk)
     $state = Read-State
     $casper = if ($state) { @(Get-CasperPartition $state $partitions | ForEach-Object { $_.Guid }) } else { @() }
     $linux = @(Get-LinuxPartitions $partitions | Where-Object { $_.Guid -notin $casper })
     if (-not $linux.Count) { return $null }
     $removing = @($linux | ForEach-Object { $_.Guid })
 
-    $entries = @(try { Get-BootEntries } catch { Write-Log "Could not read startup entries: $($_.Exception.Message)" })
+    $entries = @(try { Get-CachedBootEntries } catch { Write-Log "Could not read startup entries: $($_.Exception.Message)" })
     $microsoft = @($entries | Where-Object { $_.Path -like '\EFI\Microsoft\*' } | ForEach-Object { $_.PartitionGuid })
     $windowsEsp = try { (Get-WindowsEsp).Guid } catch { $null }
     $own = @($partitions | Where-Object { $_.GptType -eq $EspType -and $_.Guid -ne $windowsEsp -and $_.Guid -notin $microsoft } | ForEach-Object { $_.Guid })
@@ -169,7 +169,7 @@ function Find-OtherSystem([int]$Disk) {
         Kept       = $kept
         WindowsEsp = $windowsEsp
         OnWindowsDisk = $Disk -eq (Get-WindowsPartition).DiskNumber
-        DiskGuid   = (Get-Disk -Number $Disk).Guid
+        DiskGuid   = (Get-CachedDisk $Disk).Guid
         PartitionList = @($all | ForEach-Object { "Partition $($_.PartitionNumber), $([math]::Round($_.Size / 1GB, 1)) GB, $(if ($_.GptType -eq $EspType) { 'its startup files' } elseif ($_.Guid -in @($emptied | ForEach-Object { $_.Guid })) { 'the empty one hop left for it' } else { 'Linux' })" })
         Selection  = Get-OtherSelection $all
     }
@@ -184,7 +184,7 @@ function Get-OtherSelection($Partitions) {
 # unreadable to Windows isn't enough: a locked BitLocker drive is unreadable too.
 function Test-LinuxSignature($Partition) {
     if ($Partition.IsSystem -or $Partition.IsBoot) { return $false }
-    $found = try { [Hop.DiskProbe]::ReadSignature($Partition.DiskNumber, [int64]$Partition.Offset) } catch {
+    $found = try { [Hop.DiskProbe]::Identify((Read-PartitionHead $Partition)) } catch {
         Write-Log "Could not read partition $($Partition.PartitionNumber): $($_.Exception.Message)"
         $null
     }

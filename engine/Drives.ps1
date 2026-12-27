@@ -9,7 +9,7 @@ $RecoveryType = '{de94bba4-06d1-4d40-a16a-bfd50179d6ac}'
 $DataReserve = 2GB          # free space left on a drive that isn't Windows'
 $MinGapBytes = 10GB         # smaller free space isn't worth listing
 $SizeQueryLimitSeconds = 300
-$StartupSizeWaitSeconds = 20   # what opening hop waits for that, before showing an estimate
+$StartupSizeWaitSeconds = 0.5   # what opening hop waits once the parallel query started at the top of Get-StartupInfo
 
 function Get-LetterOf($Partition) {
     if ($Partition.DriveLetter -and $Partition.DriveLetter -ne [char]0) { [string]$Partition.DriveLetter } else { '' }
@@ -20,7 +20,7 @@ function Get-DiskLabel($Disk) { ($Disk.FriendlyName -replace '\s+', ' ').Trim() 
 function Get-DiskGB($Disk) { [int][math]::Round([int64]$Disk.Size / 1GB) }
 
 function Get-PartitionSignature($Partition) {
-    try { [Hop.DiskProbe]::ReadSignature($Partition.DiskNumber, [int64]$Partition.Offset) } catch { $null }
+    try { [Hop.DiskProbe]::Identify((Read-PartitionHead $Partition)) } catch { $null }
 }
 
 function Test-HoldsWindows([string]$Letter) {
@@ -29,8 +29,7 @@ function Test-HoldsWindows([string]$Letter) {
 
 function Test-BitLockerChanging([string]$Letter) {
     try {
-        $volume = Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume `
-            -Filter "DriveLetter='$Letter`:'" -ErrorAction SilentlyContinue
+        $volume = Get-EncryptableVolume $Letter
         # 2 and 3 are encrypting and decrypting, and 4 and 5 are the same when paused.
         $volume -and (Invoke-CimMethod -InputObject $volume -MethodName GetConversionStatus).ConversionStatus -in 2, 3, 4, 5
     } catch { $false }
@@ -38,7 +37,21 @@ function Test-BitLockerChanging([string]$Letter) {
 
 # What Plug and Play says about a device. Empty when Windows doesn't say.
 function Get-DeviceProperty([string]$InstanceId, [string]$Key) {
+    try { return [Hop.Native]::GetDeviceProperty($InstanceId, $Key) } catch [Management.Automation.RuntimeException] {
+        # Fallback when running without hop.exe loaded.
+        if ($_.Exception.Message -notlike '*Unable to find type*') { throw }
+    }
     (Get-PnpDeviceProperty -InstanceId $InstanceId -KeyName $Key -ErrorAction Stop).Data
+}
+
+function Get-DiskDriveInfo([int]$Index) {
+    if ($null -ne $script:ReadCache) {
+        if (-not $script:ReadCache.ContainsKey('DiskDrives')) {
+            $script:ReadCache['DiskDrives'] = @(Get-CimInstance Win32_DiskDrive -ErrorAction Stop)
+        }
+        return $script:ReadCache['DiskDrives'] | Where-Object Index -eq $Index | Select-Object -First 1
+    }
+    Get-CimInstance Win32_DiskDrive -Filter "Index=$Index" -ErrorAction Stop | Select-Object -First 1
 }
 
 # Whether a disk is 'internal', 'external' or 'unclear'. A Thunderbolt or USB4 NVMe enclosure reports
@@ -49,7 +62,7 @@ function Get-DeviceProperty([string]$InstanceId, [string]$Key) {
 # external, which is the safe mistake.
 function Get-DiskAttachment($Disk) {
     try {
-        $drive = Get-CimInstance Win32_DiskDrive -Filter "Index=$($Disk.Number)" -ErrorAction Stop | Select-Object -First 1
+        $drive = Get-DiskDriveInfo $Disk.Number
         if (-not $drive.PNPDeviceID) { return 'unclear' }
         if ($drive.MediaType -in @('External hard disk media', 'Removable media')) { return 'external' }
         $policy = Get-DeviceProperty $drive.PNPDeviceID 'DEVPKEY_Device_RemovalPolicy'
@@ -115,7 +128,7 @@ function Get-DriveBlocker($Disk, $Partition, [switch]$Windows, [switch]$DiskChec
             if ($Disk.IsClustered -eq $true) { return "$name belongs to a cluster, which hop cannot use." }
             if ($Disk.HealthStatus -in @('Warning', 'Unhealthy')) { return "Windows reports a problem with $name. Check it before putting Linux on it." }
 
-            $partitions = @(Get-Partition -DiskNumber $Disk.Number -ErrorAction SilentlyContinue)
+            $partitions = @(Get-CachedPartitions $Disk.Number)
             if (@($partitions | Where-Object { $_.GptType -in $DynamicDiskTypes }).Count) { return "$name is a dynamic disk, which Linux installers can't use." }
             if (-not $windowsDisk) {
                 foreach ($other in $partitions) {
@@ -128,7 +141,8 @@ function Get-DriveBlocker($Disk, $Partition, [switch]$Windows, [switch]$DiskChec
     if (-not $Partition) { return }
 
     if ($Windows) {
-        $vol = if ($Volume) { $Volume } else { Get-Volume -DriveLetter $env:SystemDrive.TrimEnd(':') }
+        $vol = if ($Volume) { $Volume } else { Get-VolumeOf $Partition }
+        if (-not $vol) { $vol = Get-Volume -DriveLetter $env:SystemDrive.TrimEnd(':') }
         if ($vol.FileSystemType -ne 'NTFS') { return "Drive $env:SystemDrive uses $($vol.FileSystemType). Windows can only shrink NTFS drives." }
         if ($vol.HealthStatus -in @('Warning', 'Unhealthy')) { return "Windows reports a problem with drive $env:SystemDrive. Run chkdsk $env:SystemDrive /f in an administrator terminal, restart, and open hop again." }
         if (Test-BitLockerChanging $env:SystemDrive.TrimEnd(':')) { return "Drive $env:SystemDrive is being encrypted or decrypted by BitLocker. Wait for that to finish, then open hop again." }
@@ -139,7 +153,7 @@ function Get-DriveBlocker($Disk, $Partition, [switch]$Windows, [switch]$DiskChec
     $drive = if ($letter) { "Drive $letter`:" } else { 'This partition' }
     if ($Partition.GptType -eq $RecoveryType) { return "$drive is Windows' recovery partition." }
     if ($Partition.IsSystem -or $Partition.IsBoot -or $Partition.GptType -ne $BasicDataType) { return "$drive is a system partition." }
-    $vol = if ($PSBoundParameters.ContainsKey('Volume')) { $Volume } else { try { $Partition | Get-Volume -ErrorAction SilentlyContinue } catch { $null } }
+    $vol = if ($PSBoundParameters.ContainsKey('Volume')) { $Volume } else { Get-VolumeOf $Partition }
     # Windows can't see inside a locked BitLocker drive, so it shows as having no file system.
     if ($vol.FileSystemType -ne 'NTFS' -and (Get-PartitionSignature $Partition) -eq 'bitlocker') {
         return "$drive is locked with BitLocker. Unlock it in File Explorer, then open hop again."
@@ -182,86 +196,138 @@ function New-DriveRow([string]$Id, [string]$Kind, $Disk, [string]$Letter, [strin
 # volume can really shrink can take minutes on a big drive, so this estimates from its free
 # space, and Get-DriveSpace gets the real figure once it's chosen.
 function Get-DriveTargets {
-    $c = Get-WindowsPartition
-    foreach ($disk in @(Get-Disk | Sort-Object { $_.Number -ne $c.DiskNumber }, Number)) {
-        $onWindowsDisk = $disk.Number -eq $c.DiskNumber
-        $diskBlocker = Get-DriveBlocker $disk $null
-        # A disk that's refused is one row, except Windows' own: C: has rules of its own.
-        if ($diskBlocker -and -not $onWindowsDisk) {
-            New-DriveRow "disk:$($disk.Number)" 'disk' $disk '' (Get-DiskLabel $disk) $diskBlocker $onWindowsDisk
-            continue
-        }
-        $partitions = @(Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue | Sort-Object Offset)
-        $usable = @{}
-        foreach ($partition in $partitions) {
-            $isWindows = $onWindowsDisk -and [int64]$partition.Offset -eq [int64]$c.Offset
-            $volume = try { $partition | Get-Volume -ErrorAction SilentlyContinue } catch { $null }
-            $letter = Get-LetterOf $partition
-            if (-not $isWindows -and ($partition.GptType -ne $BasicDataType -or $partition.IsHidden)) { continue }
-            if (-not $letter -and (Get-PartitionSignature $partition) -ne 'bitlocker') { continue }
+    Use-ReadCache {
+        $c = Get-WindowsPartition
+        $volIndex = Get-CachedVolumeIndex
+        foreach ($disk in @(Get-CachedDisks | Sort-Object { $_.Number -ne $c.DiskNumber }, Number)) {
+            $onWindowsDisk = $disk.Number -eq $c.DiskNumber
+            $diskBlocker = Get-DriveBlocker $disk $null
+            # A disk that's refused is one row, except Windows' own: C: has rules of its own.
+            if ($diskBlocker -and -not $onWindowsDisk) {
+                New-DriveRow "disk:$($disk.Number)" 'disk' $disk '' (Get-DiskLabel $disk) $diskBlocker $onWindowsDisk
+                continue
+            }
+            $partitions = @(Get-CachedPartitions $disk.Number | Sort-Object Offset)
+            $usable = @{}
+            foreach ($partition in $partitions) {
+                $isWindows = $onWindowsDisk -and [int64]$partition.Offset -eq [int64]$c.Offset
+                if (-not $isWindows -and ($partition.GptType -ne $BasicDataType -or $partition.IsHidden)) { continue }
+                $letter = Get-LetterOf $partition
+                if (-not $letter -and (Get-PartitionSignature $partition) -ne 'bitlocker') { continue }
+                $volume = Find-VolumeInIndex $volIndex $partition
 
-            $blocker = if ($isWindows) { Get-DriveBlocker $disk $partition -Windows -Volume $volume }
-                elseif ($diskBlocker) { $diskBlocker }
-                else { Get-DriveBlocker $disk $partition -DiskChecked -Volume $volume }
-            $id = if ($isWindows) { '' } else { "volume:$($disk.Guid):$([int64]$partition.Offset)" }
-            $title = if ($letter) { "Drive $letter`:" } else { 'Locked drive' }
-            $row = New-DriveRow $id 'volume' $disk $letter $title $blocker $onWindowsDisk
-            $row.SizeGB = [int][math]::Floor($partition.Size / 1GB)
-            if ($volume) {
-                $row.UsedGB = [int][math]::Ceiling(($volume.Size - $volume.SizeRemaining) / 1GB)
-                $row.FreeGB = [int][math]::Floor($volume.SizeRemaining / 1GB)
+                $blocker = if ($isWindows) { Get-DriveBlocker $disk $partition -Windows -Volume $volume }
+                    elseif ($diskBlocker) { $diskBlocker }
+                    else { Get-DriveBlocker $disk $partition -DiskChecked -Volume $volume }
+                $id = if ($isWindows) { '' } else { "volume:$($disk.Guid):$([int64]$partition.Offset)" }
+                $title = if ($letter) { "Drive $letter`:" } else { 'Locked drive' }
+                $row = New-DriveRow $id 'volume' $disk $letter $title $blocker $onWindowsDisk
+                $row.SizeGB = [int][math]::Floor($partition.Size / 1GB)
+                if ($volume) {
+                    $row.UsedGB = [int][math]::Ceiling(($volume.Size - $volume.SizeRemaining) / 1GB)
+                    $row.FreeGB = [int][math]::Floor($volume.SizeRemaining / 1GB)
+                }
+                if (-not $blocker) {
+                    $usable[[int64]$partition.Offset] = $true
+                    $tail = Get-TailFree $partition $partitions $disk
+                    $row.TailFreeGB = [int][math]::Floor($tail / 1GB)
+                    $reserve = if ($isWindows) { $WindowsReserve } else { $DataReserve }
+                    # The reserve is about what's inside the drive, not the free space after it.
+                    $row.UsableGB = [int][math]::Floor(($tail + [math]::Max([int64]0, [int64]($volume.SizeRemaining - $reserve))) / 1GB)
+                }
+                $row
             }
-            if (-not $blocker) {
-                $usable[[int64]$partition.Offset] = $true
-                $tail = Get-TailFree $partition $partitions $disk
-                $row.TailFreeGB = [int][math]::Floor($tail / 1GB)
-                $reserve = if ($isWindows) { $WindowsReserve } else { $DataReserve }
-                # The reserve is about what's inside the drive, not the free space after it.
-                $row.UsableGB = [int][math]::Floor(($tail + [math]::Max([int64]0, [int64]($volume.SizeRemaining - $reserve))) / 1GB)
+            if ($diskBlocker) { continue }
+            foreach ($gap in @(Get-DiskGaps $disk $partitions)) {
+                # Free space right after a volume is part of that volume's row.
+                if ($gap.After -and $usable[[int64]$gap.After.Offset]) { continue }
+                $row = New-DriveRow "gap:$($disk.Guid):$($gap.Offset)" 'gap' $disk '' 'Free space' $null $onWindowsDisk
+                $row.TailFreeGB = $row.FreeGB = $row.UsableGB = [int][math]::Floor($gap.Size / 1GB)
+                $row.Estimated = $false
+                $row
             }
-            $row
-        }
-        if ($diskBlocker) { continue }
-        foreach ($gap in @(Get-DiskGaps $disk $partitions)) {
-            # Free space right after a volume is part of that volume's row.
-            if ($gap.After -and $usable[[int64]$gap.After.Offset]) { continue }
-            $row = New-DriveRow "gap:$($disk.Guid):$($gap.Offset)" 'gap' $disk '' 'Free space' $null $onWindowsDisk
-            $row.TailFreeGB = $row.FreeGB = $row.UsableGB = [int][math]::Floor($gap.Size / 1GB)
-            $row.Estimated = $false
-            $row
         }
     }
 }
 
-# The real figures for one place, for showing once it's chosen.
+# The real figures for one place, for showing once it's chosen. Resolves only the chosen drive
+# instead of rescanning every disk on the PC.
 function Get-DriveSpace([string]$Target) {
-    $row = @(Get-DriveTargets) | Where-Object Id -eq $Target | Select-Object -First 1
-    if (-not $row) { throw "That drive isn't there any more. Open hop again." }
-    if ($row.Blocker -or $row.Kind -ne 'volume') { return $row }
-    $space = Get-SpaceInfo $Target -Join
-    $row.UsableGB = $space.UsableGB
-    $row.TailFreeGB = [int][math]::Floor($space.TailFree / 1GB)
-    $row.StuckGB = Get-StuckGB ([int64]$row.FreeGB * 1GB) $space $space.Reserve
-    if ($row.StuckGB -ge 20) {
-        $row.ShrinkBlocker = Get-ShrinkBlocker $space.Partition -Reuse
-        $row.BlockerKind = Get-BlockerKind $row.ShrinkBlocker
+    Use-ReadCache {
+        $row = if (-not $Target) {
+            $c = Get-WindowsPartition
+            $disk = Get-CachedDisk $c.DiskNumber
+            $partitions = @(Get-CachedPartitions $disk.Number | Sort-Object Offset)
+            $volume = Find-VolumeInIndex (Get-CachedVolumeIndex) $c
+            $blocker = Get-DriveBlocker $disk $c -Windows -Volume $volume
+            $letter = Get-LetterOf $c
+            $r = New-DriveRow '' 'volume' $disk $letter "Drive $letter`:" $blocker $true
+            $r.SizeGB = [int][math]::Floor($c.Size / 1GB)
+            if ($volume) {
+                $r.UsedGB = [int][math]::Ceiling(($volume.Size - $volume.SizeRemaining) / 1GB)
+                $r.FreeGB = [int][math]::Floor($volume.SizeRemaining / 1GB)
+            }
+            if (-not $blocker) {
+                $tail = Get-TailFree $c $partitions $disk
+                $r.TailFreeGB = [int][math]::Floor($tail / 1GB)
+                $r.UsableGB = [int][math]::Floor(($tail + [math]::Max([int64]0, [int64]($volume.SizeRemaining - $WindowsReserve))) / 1GB)
+            }
+            $r
+        } elseif ($Target -like 'volume:*') {
+            $place = try { Resolve-Target $Target } catch { $null }
+            if (-not $place) { $null } else {
+                $disk = $place.Disk
+                $partition = $place.Partition
+                $onWindowsDisk = $disk.Number -eq (Get-WindowsPartition).DiskNumber
+                $diskBlocker = Get-DriveBlocker $disk $null
+                $partitions = @(Get-CachedPartitions $disk.Number | Sort-Object Offset)
+                $volume = Find-VolumeInIndex (Get-CachedVolumeIndex) $partition
+                $letter = Get-LetterOf $partition
+                $blocker = if ($diskBlocker) { $diskBlocker } else { Get-DriveBlocker $disk $partition -DiskChecked -Volume $volume }
+                $title = if ($letter) { "Drive $letter`:" } else { 'Locked drive' }
+                $r = New-DriveRow $Target 'volume' $disk $letter $title $blocker $onWindowsDisk
+                $r.SizeGB = [int][math]::Floor($partition.Size / 1GB)
+                if ($volume) {
+                    $r.UsedGB = [int][math]::Ceiling(($volume.Size - $volume.SizeRemaining) / 1GB)
+                    $r.FreeGB = [int][math]::Floor($volume.SizeRemaining / 1GB)
+                }
+                if (-not $blocker) {
+                    $tail = Get-TailFree $partition $partitions $disk
+                    $r.TailFreeGB = [int][math]::Floor($tail / 1GB)
+                    $r.UsableGB = [int][math]::Floor(($tail + [math]::Max([int64]0, [int64]($volume.SizeRemaining - $DataReserve))) / 1GB)
+                }
+                $r
+            }
+        } else {
+            @(Get-DriveTargets) | Where-Object Id -eq $Target | Select-Object -First 1
+        }
+        if (-not $row) { throw "That drive isn't there any more. Open hop again." }
+        if ($row.Blocker -or $row.Kind -ne 'volume') { return $row }
+        $space = Get-SpaceInfo $Target -Join
+        $row.UsableGB = $space.UsableGB
+        $row.TailFreeGB = [int][math]::Floor($space.TailFree / 1GB)
+        $row.StuckGB = Get-StuckGB ([int64]$row.FreeGB * 1GB) $space $space.Reserve
+        if ($row.StuckGB -ge 20) {
+            $row.ShrinkBlocker = Get-ShrinkBlocker $space.Partition -Reuse
+            $row.BlockerKind = Get-BlockerKind $row.ShrinkBlocker
+        }
+        $row.Estimated = $false
+        $row
     }
-    $row.Estimated = $false
-    $row
 }
 
 # Turns a place's name back into what's there now.
 function Resolve-Target([string]$Target) {
     if (-not $Target) { return [pscustomobject]@{ Kind = 'volume'; IsWindows = $true; Partition = Get-WindowsPartition; Disk = $null } }
     $parts = $Target -split ':'
-    $disk = Get-Disk | Where-Object Guid -eq $parts[1] | Select-Object -First 1
+    $disk = Get-CachedDisks | Where-Object Guid -eq $parts[1] | Select-Object -First 1
     if (-not $disk) { throw "That drive isn't there any more. Open hop again." }
     if ($parts[0] -eq 'volume') {
-        $partition = Get-PartitionAt $disk.Number ([int64]$parts[2])
+        $partition = Get-CachedPartitions $disk.Number | Where-Object { [int64]$_.Offset -eq [int64]$parts[2] } | Select-Object -First 1
         if (-not $partition) { throw "That drive isn't there any more. Open hop again." }
         return [pscustomobject]@{ Kind = 'volume'; IsWindows = $false; Partition = $partition; Disk = $disk }
     }
-    $partitions = @(Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue)
+    $partitions = @(Get-CachedPartitions $disk.Number)
     $gap = @(Get-DiskGaps $disk $partitions) | Where-Object { [int64]$_.Offset -eq [int64]$parts[2] } | Select-Object -First 1
     if (-not $gap) { throw "That free space isn't there any more. Open hop again." }
     # Shaped like a volume of no size, so the plan treats it as free space after one.
@@ -303,6 +369,12 @@ $SizeAnswerFreshSeconds = 120
 function Get-SizeQueryKey($Partition) { "$($Partition.DiskNumber):$($Partition.PartitionNumber)" }
 
 function Start-SizeQuery($Partition) {
+    try {
+        $native = [Hop.SizeQuery]::Start([int]$Partition.DiskNumber, [int]$Partition.PartitionNumber)
+        return [pscustomobject]@{ Native = $native; Query = $null; Runspace = $null; Running = $native; Started = $native.Started; Stopped = $false }
+    } catch [Management.Automation.RuntimeException] {
+        if ($_.Exception.Message -notlike '*Unable to find type*') { throw }
+    }
     $session = [Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
     $session.ExecutionPolicy = 'Bypass'
     $runspace = [runspacefactory]::CreateRunspace($session)
@@ -311,12 +383,13 @@ function Start-SizeQuery($Partition) {
     $query.Runspace = $runspace
     # When it answered goes with the answer, because nobody may be waiting when it comes.
     [void]$query.AddScript('param($Disk, $Number) $size = Get-PartitionSupportedSize -DiskNumber $Disk -PartitionNumber $Number; if ($size) { [pscustomobject]@{ SizeMin = [int64]$size.SizeMin; SizeMax = [int64]$size.SizeMax; Finished = [DateTime]::UtcNow } }').AddArgument($Partition.DiskNumber).AddArgument($Partition.PartitionNumber)
-    [pscustomobject]@{ Query = $query; Runspace = $runspace; Running = $query.BeginInvoke(); Started = [DateTime]::UtcNow; Stopped = $false }
+    [pscustomobject]@{ Native = $null; Query = $query; Runspace = $runspace; Running = $query.BeginInvoke(); Started = [DateTime]::UtcNow; Stopped = $false }
 }
 
 function Close-SizeQuery($Entry) {
-    try { $Entry.Query.Dispose() } catch { }
-    try { $Entry.Runspace.Dispose() } catch { }
+    if ($Entry.Native) { try { $Entry.Native.Dispose() } catch { } }
+    if ($Entry.Query) { try { $Entry.Query.Dispose() } catch { } }
+    if ($Entry.Runspace) { try { $Entry.Runspace.Dispose() } catch { } }
 }
 
 function Get-SizeQuerySecondsLeft($Entry) { [math]::Max(0, $SizeQueryLimitSeconds - ([DateTime]::UtcNow - $Entry.Started).TotalSeconds) }
@@ -353,6 +426,12 @@ function Wait-SizeQuery($Entry, [double]$Seconds, $Partition) {
 function Receive-SizeQuery($Entry, [string]$Key) {
     $SizeQueries.Remove($Key)
     try {
+        if ($Entry.Native) {
+            $result = $Entry.Native.End()
+            if (-not $result) { throw 'Windows didn''t say how far this drive can shrink.' }
+            $finished = if ($result.Finished) { [DateTime]$result.Finished } else { [DateTime]::UtcNow }
+            return [pscustomobject]@{ Result = $result; Started = $Entry.Started; Finished = $finished }
+        }
         $result = $Entry.Query.EndInvoke($Entry.Running) | Select-Object -First 1
         if ($Entry.Query.Streams.Error.Count) {
             # Kept, so a caller can tell Windows' reasons apart without reading its words, which change with its language.
@@ -371,7 +450,8 @@ function Receive-SizeQuery($Entry, [string]$Key) {
 function Stop-SizeQuery($Entry, $Partition) {
     if (-not $Entry.Stopped) {
         Write-Log "Windows didn't say how far drive $(Get-LetterOf $Partition): shrinks within $SizeQueryLimitSeconds seconds, so hop stopped asking."
-        [void]$Entry.Query.BeginStop($null, $null)
+        if ($Entry.Native) { $Entry.Native.Cancel() }
+        elseif ($Entry.Query) { [void]$Entry.Query.BeginStop($null, $null) }
         $Entry.Stopped = $true
     }
     New-SizeQueryError "Windows took too long to work out how much space this drive can give up. Try again in a few minutes." 'hop.SizeTimeout'
@@ -418,14 +498,14 @@ function Get-SupportedSize($Partition, [double]$WaitSeconds = $SizeQueryLimitSec
 # come from another PC. Only the checks in this file decide what's used for a new install.
 function Get-HopDisks {
     $windowsDisk = (Get-WindowsPartition).DiskNumber
-    @(Get-Disk | Where-Object { $_.Number -eq $windowsDisk -or $_.BusType -in $InternalBusTypes })
+    @(Get-CachedDisks | Where-Object { $_.Number -eq $windowsDisk -or $_.BusType -in $InternalBusTypes })
 }
 
 # The disk a setup is on. Numbers change between restarts, especially with a second disk, so
 # it's found by its GUID. A setup from before this was recorded can only be on the Windows disk.
 function Get-StateDisk($State) {
     if ($State -and $State.DiskGuid) {
-        return (Get-Disk | Where-Object Guid -eq $State.DiskGuid | Select-Object -First 1).Number
+        return (Get-CachedDisks | Where-Object Guid -eq $State.DiskGuid | Select-Object -First 1).Number
     }
     (Get-WindowsPartition).DiskNumber
 }
@@ -451,7 +531,7 @@ function Test-AlongsideFindsLinux($Plan) {
 # its files are copied, unlike Linux itself, which has to be inside the PC.
 function Get-DownloadDrives {
     $default = try { [IO.Path]::GetPathRoot((Get-DownloadFolder)).TrimEnd('\').TrimEnd(':') } catch { '' }
-    foreach ($volume in @(Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveType -in @('Fixed', 'Removable') -and $_.FileSystemType -in @('NTFS', 'exFAT', 'ReFS') })) {
+    foreach ($volume in @((Get-CachedVolumeIndex).All | Where-Object { $_.DriveLetter -and $_.DriveType -in @('Fixed', 'Removable') -and $_.FileSystemType -in @('NTFS', 'exFAT', 'ReFS') })) {
         [pscustomobject]@{
             Letter = [string]$volume.DriveLetter
             FreeGB = [int][math]::Floor($volume.SizeRemaining / 1GB)
