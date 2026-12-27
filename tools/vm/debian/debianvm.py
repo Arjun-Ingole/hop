@@ -44,8 +44,8 @@ def install(args):
         print_vars('after-install')
 
 
-def pick(vm, screen, phrase):
-    choice = screen.find(phrase)
+def pick(vm, screen, phrase, **kw):
+    choice = screen.find(phrase, **kw)
     if not choice:
         raise RuntimeError(f'No "{phrase}":\n{screen.text()}')
     vm.click_on(choice, phrase)
@@ -81,8 +81,8 @@ def drive(vm):
             found = vm.wait_serial(r'BdsDxe: (loading|starting) Boot\w+ "[^"]*"', 300, mark)
             note('Firmware after the install: ' + (found.group(0) if found else 'no BdsDxe line on the serial port'))
             return
-        button = screen.find('Continue', exact=True, pick='right', region=BUTTONS)
-        if not button:
+        # A question has both buttons. A page that's working has neither, or Cancel.
+        if not screen.find('Go Back', region=BUTTONS):
             time.sleep(12)
             continue
         if screen.has('Full name for the new user') and once('name'):
@@ -92,14 +92,24 @@ def drive(vm):
             second = screen.find('Re-enter password to verify')
             vm.click(second.left + 100, second.bottom + 24, 'the second password box')
             vm.type(cvm.PASSWORD)
-        elif screen.has('use the largest continuous free space') and once('method'):
+        elif screen.has('Partitioning method') and once('method'):
             note('Partitioning method: ' + words(screen))
-            pick(vm, screen, 'use the largest continuous free space')
+            if screen.has('use the largest continuous free space'):
+                pick(vm, screen, 'use the largest continuous free space')
+            else:
+                # The chosen row is white on blue, which isn't always read. It's the one above "use entire disk".
+                below = screen.find('Guided - use entire disk')
+                vm.click(below.left + 40, below.y - 23, 'the row above "Guided - use entire disk"')
+            vm.move(640, 790)
+            screen = vm.look('method-chosen')
+            note('Method chosen: ' + words(screen))
+        elif 'method' in done and 'scheme' not in done and screen.has('Select disk to partition', 'all data on'):
+            raise RuntimeError('It is about to use the whole disk:\n' + text)
         elif screen.has('All files in one partition') and once('scheme'):
             pick(vm, screen, 'All files in one partition')
         elif screen.has('Write the changes to disks') and once('write'):
             note('Asks before writing: ' + words(screen))
-            pick(vm, screen, 'Yes')
+            pick(vm, screen, 'Yes', exact=True)
         elif screen.has('Finish partitioning and write changes to disk') and once('overview'):
             note('The plan: ' + words(screen))
             pick(vm, screen, 'Finish partitioning and write changes to disk')
@@ -112,9 +122,9 @@ def drive(vm):
 
 
 def go_on(vm, screen):
-    button = screen.find('Continue', exact=True, pick='right', region=BUTTONS)
-    if button:
-        vm.click_on(button, 'Continue')
+    # Always in the same place. The pointer goes elsewhere afterwards, so it doesn't cover what's read next.
+    vm.click(1216, 771, 'Continue')
+    vm.move(640, 790)
 
 
 def check(args):
