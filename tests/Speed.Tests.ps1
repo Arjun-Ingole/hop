@@ -139,6 +139,18 @@ Describe 'InstallerCopy single-pass copy and disk verification' {
         [Hop.FileCheck]::Sha256File("$dst\casper\filesystem.squashfs") | Should -BeExactly ([Hop.FileCheck]::Sha256File("$src\casper\filesystem.squashfs"))
     }
 
+    It 'tries a file again when something holds it for a moment' {
+        $from = Join-Path $TestDrive 'held-from'; $to = Join-Path $TestDrive 'held-to'
+        New-Item -ItemType Directory -Path $from, $to | Out-Null
+        $file = Join-Path $from 'held.bin'
+        [IO.File]::WriteAllBytes($file, [byte[]](1..200))
+        $handle = [IO.File]::Open($file, 'Open', 'Read', 'None')
+        $release = [powershell]::Create().AddScript({ param($h) Start-Sleep -Milliseconds 1000; $h.Dispose() }).AddArgument($handle)
+        $running = $release.BeginInvoke()
+        try { [Hop.InstallerCopy]::CopyAndVerifyFiles($from, $to, [string[]]@($file), 200, 'the test', $null) } finally { [void]$release.EndInvoke($running); $release.Dispose() }
+        (Get-FileHash (Join-Path $to 'held.bin')).Hash | Should -Be (Get-FileHash $file).Hash
+    }
+
     It 'copies only specified LiveFiles into matching relative paths and verifies them' {
         $src = Join-Path $TestDrive 'live-src'
         $dst = Join-Path $TestDrive 'live-dst'
@@ -172,6 +184,36 @@ Describe 'FastDownload safety and fallback' {
         [IO.File]::WriteAllBytes($part, (New-Object byte[] 1024))
         [Hop.FastDownload]::Download('https://example.com/a.iso', $part, [int64]32MB, 'a.iso', $null) | Should -BeFalse
         (Get-Item -LiteralPath $part).Length | Should -Be 1024
+    }
+
+    It 'keeps what it has when the connection drops, and starts clean only with nothing downloaded' {
+        $giveUp = [Hop.FastDownload].GetMethod('GiveUp', [Reflection.BindingFlags]'NonPublic,Static')
+        $part = Join-Path $TestDrive 'dropped.part'
+        foreach ($some in $true, $false) {
+            [IO.File]::WriteAllBytes($part, (New-Object byte[] 4096))
+            Set-Content -LiteralPath "$part.chunks" 'old'
+            $call = { $giveUp.Invoke($null, [object[]]@([string]$part, [string]"$part.chunks", [int64]4096, [int]1024, [bool[]]@($some, $false, $false, $false), [IO.IOException]::new('gone'))) }
+            if ($some) {
+                $caught = try { & $call; $null } catch { $_.Exception.GetBaseException() ; $_.Exception }
+                ($caught | Out-String) | Should -BeLike '*carries on from where it was*'
+                Get-Content -LiteralPath "$part.chunks" | Should -Be '4096|1024|1000'
+                (Get-Item -LiteralPath $part).Length | Should -Be 4096
+            } else {
+                & $call | Should -BeFalse
+                $part | Should -Not -Exist
+                "$part.chunks" | Should -Not -Exist
+            }
+        }
+    }
+
+    It 'doesn''t let curl near a download it can carry on with, when the server can''t be reached' {
+        $iso = Join-Path $TestDrive 'offline.iso'
+        [IO.File]::WriteAllBytes("$iso.part", (New-Object byte[] 4096))
+        Set-Content -LiteralPath "$iso.part.chunks" '33554432|8388608|1000'
+        Mock Invoke-Curl { throw 'curl ran' }
+        { Invoke-Download ([pscustomobject]@{ Url = 'https://nowhere.invalid/offline.iso'; Size = [int64]32MB; FileName = 'offline.iso' }) $iso } | Should -Throw '*nowhere.invalid*carries on*'
+        "$iso.part" | Should -Exist
+        "$iso.part.chunks" | Should -Exist
     }
 
     It 'cleans up .part.chunks when Remove-OldDownloads deletes an unfinished download' {

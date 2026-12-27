@@ -8,6 +8,12 @@ using System.Threading.Tasks;
 
 namespace Hop
 {
+    /// <summary>A download that got part of the way, with that part kept.</summary>
+    public sealed class DownloadInterruptedException : IOException
+    {
+        public DownloadInterruptedException(string message, Exception inner) : base(message, inner) { }
+    }
+
     public sealed class HeadInfo
     {
         public string FinalUrl;
@@ -23,7 +29,8 @@ namespace Hop
     public static class FastDownload
     {
         const long MinParallelBytes = 16L * 1024 * 1024;
-        const int DefaultConnections = 6;
+        // Enough to get past a server's limit for each connection, and few enough to be a fair guest on volunteers' mirrors.
+        const int DefaultConnections = 4;
         const int MinChunkBytes = 8 * 1024 * 1024;
         const int MaxChunkBytes = 32 * 1024 * 1024;
         const int ReadBufferBytes = 256 * 1024;
@@ -114,16 +121,27 @@ namespace Hop
         /// </summary>
         public static HeadInfo Probe(string url)
         {
-            using (var resp = SendHttps(url, "HEAD", null, null, CancellationToken.None))
+            // Cancel has to work here too: a server that's slow to answer is when people click it.
+            var cts = new CancellationTokenSource();
+            lock (cancelLock) activeCancel = cts;
+            try
             {
-                string ranges = resp.Headers["Accept-Ranges"] ?? "";
-                bool accepts = ranges.IndexOf("bytes", StringComparison.OrdinalIgnoreCase) >= 0;
-                return new HeadInfo
+                using (var resp = SendHttps(url, "HEAD", null, null, cts.Token))
                 {
-                    FinalUrl = resp.ResponseUri.AbsoluteUri,
-                    ContentLength = resp.ContentLength > 0 ? resp.ContentLength : 0,
-                    AcceptsRanges = accepts,
-                };
+                    string ranges = resp.Headers["Accept-Ranges"] ?? "";
+                    bool accepts = ranges.IndexOf("bytes", StringComparison.OrdinalIgnoreCase) >= 0;
+                    return new HeadInfo
+                    {
+                        FinalUrl = resp.ResponseUri.AbsoluteUri,
+                        ContentLength = resp.ContentLength > 0 ? resp.ContentLength : 0,
+                        AcceptsRanges = accepts,
+                    };
+                }
+            }
+            finally
+            {
+                lock (cancelLock) { if (activeCancel == cts) activeCancel = null; }
+                cts.Dispose();
             }
         }
 
@@ -313,14 +331,7 @@ namespace Hop
                     return false;
                 }
 
-                if (fatal != null)
-                {
-                    lock (mapLock) SaveChunkMap(statePath, totalSize, chunkBytes, completed);
-                    // Let curl.exe take over cleanly on a fresh file if parallel failed (e.g. rate limit or TLS revocation).
-                    TryDelete(statePath);
-                    TryDelete(partPath);
-                    return false;
-                }
+                if (fatal != null) return GiveUp(partPath, statePath, totalSize, chunkBytes, completed, fatal);
 
                 if (cts.IsCancellationRequested)
                 {
@@ -355,9 +366,7 @@ namespace Hop
                     lock (mapLock) SaveChunkMap(statePath, totalSize, chunkBytes, completed);
                     throw new OperationCanceledException("Download cancelled.", ex);
                 }
-                TryDelete(statePath);
-                TryDelete(partPath);
-                return false;
+                return GiveUp(partPath, statePath, totalSize, chunkBytes, completed, fatal ?? ex.GetBaseException());
             }
             finally
             {
@@ -365,6 +374,22 @@ namespace Hop
                 if (sync != null) sync["DownloadCancel"] = null;
                 cts.Dispose();
             }
+        }
+
+        /// <summary>
+        /// With nothing downloaded yet, this way doesn't work here, so curl gets a clean start. With gigabytes on the disk, the
+        /// connection dropped: they stay, with the list of what's there, and the next try carries on from them.
+        /// </summary>
+        static bool GiveUp(string partPath, string statePath, long totalSize, int chunkBytes, bool[] completed, Exception why)
+        {
+            if (Array.IndexOf(completed, true) < 0)
+            {
+                TryDelete(statePath);
+                TryDelete(partPath);
+                return false;
+            }
+            SaveChunkMap(statePath, totalSize, chunkBytes, completed);
+            throw new DownloadInterruptedException("The download stopped: " + why.Message + " Check the internet connection and click Install again. It carries on from where it was.", why);
         }
 
         static int ChooseChunkBytes(long totalSize, int connections)
