@@ -291,7 +291,7 @@ Describe 'Resolve-Target and the plan' {
 Describe 'Test-System' {
     BeforeEach {
         Mock Test-Uefi { $true }
-        Mock Get-CimInstance { [pscustomobject]@{ Architecture = 9 } } -ParameterFilter { $ClassName -eq 'Win32_Processor' }
+        Mock Test-Arm { $false }
         Mock Get-WindowsPartition { [pscustomobject]@{ DiskNumber = 0 } }
         Mock Get-Disk { [pscustomobject]@{ PartitionStyle = 'GPT'; BusType = 'NVMe' } }
         Mock Get-Volume { [pscustomobject]@{ FileSystemType = 'ReFS'; HealthStatus = 'Healthy' } }

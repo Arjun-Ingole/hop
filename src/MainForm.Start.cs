@@ -14,7 +14,7 @@ namespace Hop
             BeginReading(new[] { new[] { Run.Gray("Checking"), Run.Black("this PC") } }, "Looking at the drive and the startup menu.");
             try
             {
-                engine = await Task.Run(() => new Engine());
+                engine = await (prestartedEngine ?? Task.Run(() => new Engine()));
                 catalog = await Task.Run(() => engine.GetCatalog());
                 startup = await engine.GetStartupInfoAsync();
                 // Make room's settings can still be off from before, which the restore below then puts back.

@@ -56,10 +56,12 @@ namespace Hop
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
+                // Overlap PowerShell runspace creation and script loading with font/window setup.
+                var engineTask = Task.Run(() => new Engine());
                 using (var g = Graphics.FromHwnd(IntPtr.Zero))
                     Theme.Scale = MainForm.ScaleToFit(g.DpiX / 96f);
                 Theme.LoadFonts();
-                Application.Run(new MainForm());
+                Application.Run(new MainForm(engineTask));
             }
         }
 
