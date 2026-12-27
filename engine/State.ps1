@@ -91,7 +91,7 @@ function Get-InstallStatus {
     if ($copied -and $installer) {
         # Windows doesn't always give the partition its letter back after a restart.
         $letter = if ($installer.Letter) { $installer.Letter } else { try { Get-DriveLetter $installer.Partition } catch { $null } }
-        if ($letter -and (Test-Path -LiteralPath "$($letter):\EFI\BOOT\BOOTX64.EFI")) {
+        if ($letter -and (Get-IsoLoader "$($letter):\EFI\BOOT")) {
             # Only its boot loader says it finished. A partition is there from early in the installer, so a
             # failed install has one too, and firmware can drop an entry from one that worked.
             # A loader alone isn't enough: firmware can make an entry by itself for the ISO's own fallback loader, and a

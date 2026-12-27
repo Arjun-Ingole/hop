@@ -158,7 +158,7 @@ function Invoke-Install([string]$DistroId, [string]$IsoPath, [int]$LinuxGB, [str
     # long after someone clicked Later.
     Set-Stage 5
     try {
-        $state.BootNumber = Register-Installer $distro.Name $distro
+        $state.BootNumber = Register-Installer $distro.Name $distro -HideLoader:(-not $FullDisk)
         Save-State $state
     } catch {
         Write-Log "Could not add the installer to the startup menu yet: $($_.Exception.Message)"
@@ -296,7 +296,8 @@ function Restart-IntoInstaller {
 # For a PC that won't follow the one-time start. This one lasts, so hop's entry stays first until
 # Windows and hop are back, or the Linux installer puts its own first. Refused by the firmware, nothing else changed.
 function Restart-IntoInstallerFirst {
-    Set-InstallerForNextStart
+    # This firmware ignored hop's entry, so it may need the way it finds disks by itself.
+    Set-InstallerForNextStart -ShowLoader
     $state = Read-State
     if (-not (Move-InstallerInOrder $state.BootNumber -First)) {
         # No restart follows, so the one-time start would wait for whichever came next, however much later.
@@ -347,7 +348,7 @@ function Invoke-InstallerRestart([string[]]$Arguments) {
     }
 }
 
-function Set-InstallerForNextStart {
+function Set-InstallerForNextStart([switch]$ShowLoader) {
     $others = @(Get-OtherInstallers)
     $usb = $others | Where-Object Usb | Select-Object -First 1
     if ($usb) { throw "Unplug $($usb.Name) and try again. It also holds a Linux installer, and the PC could start that one instead." }
@@ -357,7 +358,7 @@ function Set-InstallerForNextStart {
     # It holds the space the installer is about to look for.
     if (-not (Test-LinuxInstalled $state)) { Remove-CasperPartition $state }
     Suspend-BitLockerForRestart $state
-    $state.BootNumber = Register-Installer $state.Distro (Get-StateDistro $state)
+    $state.BootNumber = Register-Installer $state.Distro (Get-StateDistro $state) -HideLoader:(-not $ShowLoader -and -not $state.FullDisk)
     Set-BootOnce ([int]$state.BootNumber)
     # Builds before this one didn't have the field, so it may need adding.
     $state | Add-Member -NotePropertyName RestartedAt -NotePropertyValue (Get-Date).ToString('s') -Force

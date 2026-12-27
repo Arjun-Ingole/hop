@@ -33,6 +33,7 @@ $BootLabel = 'LINUXBOOT'
 $RootLabel = 'LINUXROOT'
 $SharedLabel = 'SHARED'   # an installer partition kept for Linux's sake, emptied, and no longer hop's
 $EspFolder = 'EFI\hop'   # on Windows' EFI partition
+$HiddenLoader = 'HOPX64.EFI'   # what BOOTX64.EFI on the installer partition is called once hop has its own copy
 $EspFolders = @($EspFolder, 'EFI\linuxhop')
 $EntryMarker = '(hop)'
 $EntryMarkers = @($EntryMarker, '(LinuxHop)')

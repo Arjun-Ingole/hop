@@ -193,7 +193,7 @@ function Get-EditedBootConfig($Distro, [string]$Text, [switch]$FullDisk) {
 # live system at the installer partition, or stops casper taking Linux's space, so hop can't do without it.
 # A new release could change this, and it's better found before the disk changes.
 function Test-BootConfigKnown($Distro, [string]$Root, [switch]$FullDisk) {
-    if ($Distro.GrubPrefix -and $null -eq (Find-GrubPrefix ([IO.File]::ReadAllBytes((Join-Path $Root 'EFI/BOOT/BOOTX64.EFI'))) $Distro.GrubPrefix)) { return $false }
+    if ($Distro.GrubPrefix -and $null -eq (Find-GrubPrefix ([IO.File]::ReadAllBytes((Join-Path $Root "EFI/BOOT/$($Distro.GrubFile)"))) $Distro.GrubPrefix)) { return $false }
     $known = -not $Distro.BootEdits
     if ($Distro.BootEdits) {
         $first = @($Distro.BootEdits.Keys)[0]
@@ -285,16 +285,48 @@ function Get-EspShellScript($Distro) {
         'for %a in 0 1 2 3 4 5 6 7 8 9 A B C D E F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F'
         "  if exist fs%a:\$marker then"
         '    fs%a:'
+        "    if exist \EFI\BOOT\$HiddenLoader then"
+        "      \EFI\BOOT\$HiddenLoader"
+        '    endif'
         '    \EFI\BOOT\BOOTx64.EFI'
         '  endif'
         'endfor')
+}
+
+# The ISO's own loader in \EFI\BOOT at $Source, under either name. See Hide-IsoLoader.
+function Get-IsoLoader([string]$Source) {
+    foreach ($name in 'BOOTX64.EFI', $HiddenLoader) {
+        $path = Join-Path $Source $name
+        if (Test-Path -LiteralPath $path) { return $path }
+    }
+}
+
+# Firmware starts any disk by the first \EFI\BOOT\BOOTX64.EFI it finds, and some make a startup entry for that by themselves.
+# With the ISO's own there, an Acer put its "HDD0" entry for HOPINSTALL ahead of the Linux just installed, so every restart
+# opened the installer again (issue #41). The installer starts from hop's copy, so this one goes under another name.
+# It ends in .efi because Arch's EFI Shell starts it from here, and the shell only starts those.
+function Hide-IsoLoader([string]$Source) {
+    $path = Join-Path $Source 'BOOTX64.EFI'
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    $hidden = Join-Path $Source $HiddenLoader
+    if (Test-Path -LiteralPath $hidden) { Remove-Item -LiteralPath $hidden -Force }
+    Rename-Item -LiteralPath $path -NewName $HiddenLoader -Force
+}
+
+function Show-IsoLoader([string]$Source) {
+    $hidden = Join-Path $Source $HiddenLoader
+    if ((Test-Path -LiteralPath $hidden) -and -not (Test-Path -LiteralPath (Join-Path $Source 'BOOTX64.EFI'))) { Rename-Item -LiteralPath $hidden -NewName 'BOOTX64.EFI' -Force }
 }
 
 # What Copy-EspLoader puts on the EFI partition from the installer partition's \EFI\BOOT at $Source, so
 # Assert-EspRoom counts the same files. The startup entry starts BOOTX64.EFI, which never loads a 32-bit
 # file such as BOOTIA32.EFI or grubia32.efi, so those stay behind: the partition is small.
 function Get-EspLoaderFiles($Distro, [string]$Source) {
-    if ($Distro -and $Distro.GrubPrefix) { return Get-Item -LiteralPath (Join-Path $Source 'BOOTX64.EFI') -Force }
+    if ($Distro -and $Distro.GrubPrefix) {
+        Get-Item -LiteralPath (Get-IsoLoader $Source) -Force
+        if ($Distro.GrubFile -ne 'BOOTX64.EFI') { Get-Item -LiteralPath (Join-Path $Source $Distro.GrubFile) -Force }
+        return
+    }
     if ($Distro -and $Distro.EspShell) { return Get-Item -LiteralPath (Join-Path (Split-Path (Split-Path $Source -Parent) -Parent) $Distro.EspShell) -Force }
     Get-ChildItem -LiteralPath $Source -Force -File | Where-Object { $_.Extension -eq '.efi' -and $_.Name -notmatch 'ia32' }
 }
@@ -307,8 +339,10 @@ function Copy-EspLoader($Distro, [string]$Source, [string]$Folder) {
         Set-Content -LiteralPath (Join-Path $Folder 'startup.nsh') -Encoding ASCII -Value (Get-EspShellScript $Distro)
         return
     }
-    Get-EspLoaderFiles $Distro $Source | Copy-Item -Destination $Folder -Force
-    if ($Distro.GrubPrefix) { Set-GrubPrefix (Join-Path $Folder 'BOOTX64.EFI') $Distro.GrubPrefix }
+    foreach ($file in Get-EspLoaderFiles $Distro $Source) {
+        Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $Folder $(if ($file.Name -eq $HiddenLoader) { 'BOOTX64.EFI' } else { $file.Name })) -Force
+    }
+    if ($Distro.GrubPrefix) { Set-GrubPrefix (Join-Path $Folder $Distro.GrubFile) $Distro.GrubPrefix }
     Set-Content -LiteralPath (Join-Path $Folder 'grub.cfg') -Encoding ASCII -Value (Get-EspGrubConfig $Distro)
 }
 
@@ -332,12 +366,12 @@ function Get-OtherInstallers {
 # on any disk the firmware has started; grub.cfg here is only its last resort, though
 # Fedora's GRUB does read it first. So the loader stays on Windows' EFI partition, the one
 # this firmware is known to start, wherever Linux goes. Safe to run again: old hop entries
-# are replaced.
-function Register-Installer([string]$Name, $Distro) {
+# are replaced. With -HideLoader the firmware can only start it through hop's entry.
+function Register-Installer([string]$Name, $Distro, [switch]$HideLoader) {
     Set-Status 'Adding the installer to the startup menu...'
     $installer = Get-HopPartitions | Where-Object { $_.Label -in $InstallerLabels } | Select-Object -First 1
     $letter = if (-not $installer) { $null } elseif ($installer.Letter) { $installer.Letter } else { Get-DriveLetter $installer.Partition }
-    if (-not $letter -or -not (Test-Path -LiteralPath "$($letter):\EFI\BOOT\BOOTX64.EFI")) {
+    if (-not $letter -or -not (Get-IsoLoader "$($letter):\EFI\BOOT")) {
         throw 'The installer partition is missing or incomplete. Undo the changes and install again.'
     }
     # An installer copied by an older build gets what's changed since.
@@ -360,6 +394,8 @@ function Register-Installer([string]$Name, $Distro) {
     $number = [Hop.Firmware]::CreateBootEntry("$Name installer $EntryMarker", $esp.PartitionNumber,
         [int64]($esp.Offset / $sector), [int64]($esp.Size / $sector), $esp.Guid, "\$EspFolder\BOOTX64.EFI")
     Write-Log ('Added startup entry Boot{0:X4}.' -f $number)
+    # Last, once nothing else can fail. Not managing it isn't worth stopping for.
+    try { if ($HideLoader) { Hide-IsoLoader $source } else { Show-IsoLoader $source } } catch { Write-Log "Could not rename the installer's own boot loader: $($_.Exception.Message)" }
     $number
 }
 
