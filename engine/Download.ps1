@@ -344,8 +344,14 @@ function Invoke-FastDownload([string]$Url, [string]$Part, [int64]$Total, [string
         $ok = [Hop.FastDownload]::Download($Url, $Part, $Total, $Name, $Sync)
         if ($ok) { Write-Log "Downloaded $Name over parallel HTTPS connections." }
         $ok
-    } catch [OperationCanceledException] { throw } catch {
-        Write-Log "Parallel download fell back to curl: $($_.Exception.Message)"
+    } catch {
+        $why = $_.Exception.GetBaseException()
+        for ($e = $_.Exception; $e; $e = $e.InnerException) {
+            if ($e -is [OperationCanceledException]) { throw }
+            # What's there stays for the next try, so curl mustn't start over it.
+            if ($e -is [Hop.DownloadInterruptedException]) { throw $e.Message }
+        }
+        Write-Log "Parallel download fell back to curl: $($why.Message)"
         $false
     }
 }
@@ -366,6 +372,8 @@ function Invoke-Download($Download, [string]$Path) {
         } catch { $total = 0 }
     }
     $hasChunks = Test-Path -LiteralPath "$part.chunks"
+    # Part of it is here already, and only this way can carry on with it. Nobody should lose that to a moment offline.
+    if ($hasChunks -and -not $probe) { throw "Could not reach $(([uri]$Download.Url).Host). Check the internet connection and click Install again. The download carries on from where it was." }
     $partSize = if (Test-Path -LiteralPath $part) { (Get-Item -LiteralPath $part).Length } else { 0 }
     $done = if ($hasChunks) { 0 } else { $partSize }
     # Bigger than the real file means it came from a different release.
@@ -387,7 +395,8 @@ function Invoke-Download($Download, [string]$Path) {
     }
 
     if (-not $parallelDone) {
-        Remove-Item -LiteralPath "$part.chunks" -Force -ErrorAction SilentlyContinue
+        # A part made for several connections is its full size from the start, which curl would take for finished.
+        if (Test-Path -LiteralPath "$part.chunks") { Remove-Item -LiteralPath "$part.chunks", $part -Force -ErrorAction SilentlyContinue }
         if (-not (Test-Path (Join-Path $env:SystemRoot 'System32\curl.exe'))) {
             Set-Status "Downloading $($Download.FileName)..."
             Start-BitsTransfer -Source $Download.Url -Destination $part

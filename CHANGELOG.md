@@ -6,6 +6,12 @@
 
 - **Kali Linux**, next to Windows, with its full offline installer. It needs Secure Boot off.
 
+### Changed
+
+- **hop opens much faster.** On a test PC the first screen came up in 3 seconds instead of 20, and in 14 instead of 58 right after Windows started. Picking a drive, checking the PC, undoing and checking the copy are each about 2 to 6 times faster.
+- **Downloads use up to four connections** where the server allows it, which helps most where each connection is limited. A download that's cut off still carries on from where it was, and every file is still checked against its official checksum.
+- The ISO is read once instead of twice while it's copied. Every file is still read back from the disk and compared.
+
 ### Fixed
 
 - **The installer no longer opens again after Linux is installed** (issue #41). Some PCs, an Acer among them, make a startup entry of their own for any disk with a standard boot loader on it, and put it first. The installer partition had one, so each restart opened the installer instead of the new Linux. hop now renames that file once it has its own copy in place.

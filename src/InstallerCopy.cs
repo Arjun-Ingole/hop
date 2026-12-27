@@ -150,7 +150,7 @@ namespace Hop
 
                 // Large files sequentially with double-buffered read vs (write + CNG hash) to keep disk writes contiguous.
                 foreach (var f in large)
-                    CopyAndHashLarge(f, n => Interlocked.Add(ref copiedBytes, n));
+                    WithRetries(add => CopyAndHashLarge(f, add), n => Interlocked.Add(ref copiedBytes, n));
 
                 // Small files in parallel across up to 4 workers to overlap metadata and small-I/O latency.
                 if (small.Count > 0)
@@ -167,7 +167,7 @@ namespace Hop
                             {
                                 while (queue.TryDequeue(out var entry))
                                 {
-                                    CopyAndHashSmall(entry, buf, sha, n => Interlocked.Add(ref copiedBytes, n));
+                                    WithRetries(add => CopyAndHashSmall(entry, buf, sha, add), n => Interlocked.Add(ref copiedBytes, n));
                                 }
                             }
                         });
@@ -257,6 +257,27 @@ namespace Hop
                     catch (AggregateException ex) { throw ex.GetBaseException(); }
                 }
                 updateCheckProgress();
+            }
+        }
+
+        /// <summary>
+        /// Two more tries, two seconds apart, as robocopy had: antivirus can hold a new file for a moment. Each starts the file again.
+        /// </summary>
+        static void WithRetries(Action<Action<long>> copy, Action<long> onBytes)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                long done = 0;
+                try
+                {
+                    copy(n => { done += n; onBytes(n); });
+                    return;
+                }
+                catch (Exception e) when (attempt < 3 && (e is IOException || e is UnauthorizedAccessException))
+                {
+                    onBytes(-done);
+                    Thread.Sleep(2000);
+                }
             }
         }
 
