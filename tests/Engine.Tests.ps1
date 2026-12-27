@@ -2245,7 +2245,7 @@ Describe 'Secure Boot' {
 Describe 'Get-Blockers' {
     BeforeEach {
         Mock Test-Uefi { $true }
-        Mock Get-CimInstance { [pscustomobject]@{ Architecture = 9 } } -ParameterFilter { $ClassName -eq 'Win32_Processor' }
+        Mock Test-Arm { $false }
         Mock Get-WindowsPartition { [pscustomobject]@{ DiskNumber = 0 } }
         Mock Get-Disk { [pscustomobject]@{ PartitionStyle = 'GPT'; BusType = 'NVMe' } }
         Mock Get-Volume { [pscustomobject]@{ FileSystemType = 'NTFS'; HealthStatus = 'Healthy' } }
@@ -2258,7 +2258,7 @@ Describe 'Get-Blockers' {
         Get-Blockers | Should -BeLike '*Legacy BIOS*'
     }
     It 'stops on ARM' {
-        Mock Get-CimInstance { [pscustomobject]@{ Architecture = 12 } } -ParameterFilter { $ClassName -eq 'Win32_Processor' }
+        Mock Test-Arm { $true }
         Get-Blockers | Should -BeLike '*ARM*'
     }
     It 'stops on an MBR disk' {
