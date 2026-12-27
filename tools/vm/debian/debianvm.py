@@ -84,8 +84,8 @@ def drive(vm):
             found = vm.wait_serial(r'BdsDxe: (loading|starting) Boot\w+ "[^"]*"', 300, mark)
             note('Firmware after the install: ' + (found.group(0) if found else 'no BdsDxe line on the serial port'))
             return
-        # A question has both buttons. A page that's working has neither, or Cancel.
-        if not screen.find('Go Back', region=BUTTONS):
+        # Every question has this, bottom left. A page that's working has at most Cancel.
+        if not screen.find('Screenshot', region=(0.0, 0.9, 0.2, 1.0)):
             time.sleep(12)
             continue
         if screen.has('Full name for the new user') and once('name'):

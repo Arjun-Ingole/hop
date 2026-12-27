@@ -381,14 +381,14 @@ function Get-Catalog {
         New-UbuntuFlavor 'edubuntu' 'Edubuntu' 'For students' '#A30B00' @{ FullDisk = (Get-FullDiskBoot 'casper') + @{ IsoGB = 7.5; Steps = $UbuntuErase } }
         New-UbuntuFlavor 'ubuntustudio' 'Ubuntu Studio' 'For creators' '#009BF9' @{ FullDisk = (Get-FullDiskBoot 'casper') + @{ IsoGB = 7; Steps = $UbuntuErase } }
         New-Entry 'kali' 'Kali Linux' 'Security testing' 'cdimage.kali.org' '#367BF0' 'kali' ((Get-KaliBoot) + @{
-            Kind = 'kali'; SecureBootOff = $true; EspLinuxMB = 8; Manual = 'Manual'
+            Kind = 'kali'; SecureBootOff = $true; Manual = 'Manual'
             Steps = @(
                 'At the menu that appears after restarting, press Enter on **Graphical install**.'
                 'Pick your language, location and keyboard, then fill in a name for the PC, your name and a password.'
                 'At **Partition disks**, choose **Guided - use the largest continuous free space**. That''s the {GB} GB hop set aside. Then choose **All files in one partition**.'
-                'Choose **Finish partitioning and write changes to disk**, check that only new partitions will be formatted, then choose **Yes**.'
+                'Choose **Finish partitioning and write changes to disk**. It lists what it formats: only its own new **ESP**, **ext4** and **swap**. Then choose **Yes**.'
                 'Leave **Software selection** as it is, or pick another desktop, then click **Continue**.'
-                "Don't choose **Guided - use entire disk**. The installer is running from this drive.") })
+                "Don't change any other partition. The installer is running from this drive, and Windows is on it.") })
         New-Entry 'nixos' 'NixOS' 'Set up from one file' 'nixos.org' '#5277C3' 'nixos' ((Get-NixosBoot) + @{
             Kind = 'nixos'; SecureBootOff = $true; Strategy = 'prepared'; Mode = 'Manual partitioning'; OwnEsp = $true
             Steps = @(
