@@ -791,6 +791,42 @@ $state = Get-Content C:\ProgramData\hop\state.json -Raw | ConvertFrom-Json
     undo_after_linux(vm, s, before)
 
 
+def pick_systems(bench, release=None):
+    """Whether a click in the open list always counts, from the moment hop says Install. A new Windows each time, because
+    the first seconds after opening are when hop still has things coming back from Windows."""
+    missed = []
+    for run in range(5):
+        vm, s = bench.fresh()
+        s.desktop()
+        s.get_hop()
+        if release:
+            print(vm.ps(f'[Net.ServicePointManager]::SecurityProtocol = "Tls12"; (New-Object Net.WebClient).DownloadFile("{release}", "{HOP}"); (Get-Item {HOP}).VersionInfo.FileVersion', timeout=120), flush=True)
+        s.open_as_a_person(f'picks-{run}-elevation')
+        s.settle()
+        for turn, (row, name) in enumerate(((1, 'Ubuntu'), (2, 'Linux Mint'), (4, 'Zorin OS'), (1, 'Ubuntu'))):
+            s.click_hop(236, LINE_ONE_Y)
+            time.sleep(1.5)
+            vm.shot(f'picks-{run}-{turn}-open')
+            s.click_hop(236, SYSTEM_ROW_Y + row * DRIVE_ROW_H)
+            time.sleep(2)
+            vm.shot(f'picks-{run}-{turn}-{name.replace(" ", "")}')
+            spoken = ' | '.join(s.names())
+            print(f'run {run}, pick {turn}: {name}: {spoken}', flush=True)
+            if name not in spoken:
+                missed.append((run, turn, name))
+        s.hop_log()
+    print('missed:', missed, flush=True)
+
+
+def scenario_picks(bench):
+    pick_systems(bench)
+
+
+def scenario_picksold(bench):
+    """The same with 0.3.8, to tell something new from something old."""
+    pick_systems(bench, 'https://github.com/Arjun-Ingole/hop/releases/download/v0.3.8/hop.exe')
+
+
 PLANT_LEFTOVERS = r"""
 [void][Reflection.Assembly]::LoadFrom('C:\Users\hop\Downloads\hop.exe')
 mountvol S: /s
