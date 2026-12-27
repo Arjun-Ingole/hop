@@ -169,7 +169,22 @@ namespace Hop
             catch (Exception ex) { if (target?.Id == id) measureError = Describe(ex); }
             finally { if (backgroundId == id) backgroundId = null; }
             if (stopped) return;
-            // Only the screen it was waiting for: anything since, such as a warning, stays as it is.
+            ShowMeasured(id);
+        }
+
+        /// <summary>
+        /// Only the screen it was waiting for: anything since, such as a warning, stays as it is. With a list open it waits
+        /// for that to close, so nothing moves under someone who is choosing.
+        /// </summary>
+        void ShowMeasured(string id)
+        {
+            var list = ListPicker.Open;
+            if (list != null)
+            {
+                // After the choice itself, which draws the screen again and makes this one unnecessary.
+                list.Closed += (s, e) => { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => ShowMeasured(id))); };
+                return;
+            }
             if (target?.Id == id && screen == chooseScreen && !busy) ShowChoose();
         }
 

@@ -24,6 +24,9 @@ namespace Hop
         public event Action<int> Picked;
         public event Action FooterClicked;
 
+        /// <summary>The list that's open, if one is.</summary>
+        public static ListPicker Open { get; private set; }
+
         public ListPicker(IList<PickerItem> items, int current, string footer, float width = 340)
         {
             list = new PickerList(items, current, footer, width);
@@ -36,6 +39,7 @@ namespace Hop
             DropShadowEnabled = true;
             Renderer = new BorderlessRenderer();
             Items.Add(host);
+            Closed += (s, e) => { if (Open == this) Open = null; };
             Closed += (s, e) => { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => { if (!IsDisposed) Dispose(); })); };
         }
 
@@ -48,6 +52,7 @@ namespace Hop
         protected override void OnOpened(EventArgs e)
         {
             base.OnOpened(e);
+            Open = this;
             list.Focus();
         }
 
