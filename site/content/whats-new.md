@@ -1,8 +1,9 @@
 ---
-version: 0.3.8
-headline: NixOS and Fedora KDE
+version: 0.3.9
+headline: Kali Linux, and a much faster hop
 ---
-- New: **NixOS.** Set up your whole system from one file. It gets its own startup partition, so Windows' stays as it is. Needs Secure Boot off.
-- New: **Fedora KDE.** Up-to-date Fedora with a desktop that feels like Windows.
-- New: **Your own ISO of either works too.** hop looks inside the file to tell which one it is.
-- Changed: **Clearer Fedora steps.** They say what to click when the installer warns about a small startup partition.
+- New: **Kali Linux.** The full installer, next to Windows, with no internet needed during the install. Needs Secure Boot off.
+- Changed: **hop opens much faster.** Picking a drive, checking the PC and undoing are quicker too.
+- Changed: **Faster downloads** where the server allows it. A download that's cut off still carries on from where it was.
+- Fixed: **The installer no longer comes back after Linux is installed.** Some PCs, such as an Acer, kept opening it on every restart.
+- Fixed: **CachyOS downloads** use another server when the main one doesn't answer.
