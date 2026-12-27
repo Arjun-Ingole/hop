@@ -292,6 +292,7 @@ namespace Hop
 
         void StopDownload()
         {
+            FastDownload.CancelActive();
             if (engine?.Sync["ChildProcess"] is Process proc)
             {
                 try { if (!proc.HasExited) proc.Kill(); } catch { }

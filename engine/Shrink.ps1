@@ -135,7 +135,9 @@ function Test-ShrinkImage([string]$Folder) {
 }
 
 function Test-FileSha256([string]$Path, [string]$Expected) {
-    $Expected -and (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $Expected.ToUpperInvariant()
+    if (-not $Expected) { return $false }
+    $hash = try { [Hop.FileCheck]::Sha256File($Path) } catch { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
+    $hash -eq $Expected.ToUpperInvariant()
 }
 
 # The tasks the restart needed. While Make room's settings are off, its restore task still needs the copy both share,

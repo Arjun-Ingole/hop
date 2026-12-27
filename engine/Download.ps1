@@ -8,9 +8,20 @@ $OmarchyKnown = @{ Version = '4.5.0'; Url = 'https://iso.omarchy.org/omarchy-4.5
 function Get-WebText([string]$Url) {
     for ($attempt = 1; ; $attempt++) {
         try {
-            $content = (Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 60).Content
-            if ($content -is [byte[]]) { $content = [Text.Encoding]::UTF8.GetString($content) }
-            return $content
+            $req = [Net.HttpWebRequest]::Create($Url)
+            $req.Method = 'GET'
+            $req.Timeout = 60000
+            $req.ReadWriteTimeout = 60000
+            $req.AutomaticDecompression = [Net.DecompressionMethods]::GZip -bor [Net.DecompressionMethods]::Deflate
+            $req.UserAgent = 'hop'
+            $resp = $req.GetResponse()
+            try {
+                $stream = $resp.GetResponseStream()
+                $reader = New-Object IO.StreamReader($stream, [Text.Encoding]::UTF8, $true)
+                try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+            } finally {
+                $resp.Dispose()
+            }
         } catch {
             # A Windows whose own choice of TLS a server turns down can still speak plain TLS 1.2.
             $tlsFailed = "$($_.Exception.Message)" -match 'SSL/TLS|secure channel' -or
@@ -218,10 +229,16 @@ function Test-Sha256([string]$Path, [string]$Expected, [IO.Stream]$Stream) {
     Set-Status 'Checking the download against the official checksum (takes a minute)...'
     # From the handle that holds the file, when there is one: what's checked is then what gets used.
     if ($Stream) { return (Get-StreamSha256 $Stream) -eq $Expected.ToUpperInvariant() }
+    try { return ([Hop.FileCheck]::Sha256File($Path)) -eq $Expected.ToUpperInvariant() } catch [Management.Automation.RuntimeException] {
+        if ($_.Exception.Message -notlike '*Unable to find type*') { throw }
+    }
     (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $Expected.ToUpperInvariant()
 }
 
 function Get-StreamSha256([IO.Stream]$Stream) {
+    try { return [Hop.FileCheck]::Sha256Stream($Stream) } catch [Management.Automation.RuntimeException] {
+        if ($_.Exception.Message -notlike '*Unable to find type*') { throw }
+    }
     [void]$Stream.Seek(0, 'Begin')
     $sha = [Security.Cryptography.SHA256]::Create()
     try { ([BitConverter]::ToString($sha.ComputeHash($Stream)) -replace '-', '') } finally { $sha.Dispose() }
@@ -324,51 +341,78 @@ function Test-ServerAnswers([string]$Url) {
     try { [void](Invoke-WebRequest -Uri $Url -Method Head -UseBasicParsing -TimeoutSec 60); $true } catch { $false }
 }
 
+function Invoke-FastDownload([string]$Url, [string]$Part, [int64]$Total, [string]$Name) {
+    try { [Hop.FastDownload]::Download($Url, $Part, $Total, $Name, $Sync) } catch [OperationCanceledException] { throw } catch {
+        Write-Log "Parallel download fell back to curl: $($_.Exception.Message)"
+        $false
+    }
+}
+
 function Invoke-Download($Download, [string]$Path) {
     Set-Stage 1
     $part = "$Path.part"
     $total = $Download.Size
+    $probe = $null
+    if ($total -ge 16MB -or -not $total) {
+        $probe = try { [Hop.FastDownload]::Probe($Download.Url) } catch { $null }
+        if (-not $total -and $probe -and $probe.ContentLength -gt 0) { $total = [int64]$probe.ContentLength }
+    }
     if (-not $total) {
         try {
             $head = Invoke-WebRequest -Uri $Download.Url -Method Head -UseBasicParsing -TimeoutSec 60
             $total = [int64]($head.Headers['Content-Length'] | Select-Object -First 1)
         } catch { $total = 0 }
     }
-    $done = if (Test-Path -LiteralPath $part) { (Get-Item -LiteralPath $part).Length } else { 0 }
+    $hasChunks = Test-Path -LiteralPath "$part.chunks"
+    $partSize = if (Test-Path -LiteralPath $part) { (Get-Item -LiteralPath $part).Length } else { 0 }
+    $done = if ($hasChunks) { 0 } else { $partSize }
     # Bigger than the real file means it came from a different release.
-    if ($total -and $done -gt $total) {
+    if ($total -and $partSize -gt $total) {
         Remove-Item -LiteralPath $part -Force
-        $done = 0
+        Remove-Item -LiteralPath "$part.chunks" -Force -ErrorAction SilentlyContinue
+        $partSize = 0; $done = 0; $hasChunks = $false
     }
-    Assert-DownloadRoom $Path $total $done
+    Assert-DownloadRoom $Path $total $partSize
 
-    if ($total -and $done -eq $total) {
+    $parallelDone = $false
+    if ($total -and $done -eq $total -and -not $hasChunks) {
         Write-Log 'Download already complete.'
-    } elseif (-not (Test-Path (Join-Path $env:SystemRoot 'System32\curl.exe'))) {
+        $parallelDone = $true
+    } elseif ($probe -and $probe.AcceptsRanges -and $total -ge 16MB -and ($done -eq 0 -or $hasChunks)) {
+        $fetchUrl = if ($probe.FinalUrl) { $probe.FinalUrl } else { $Download.Url }
         Set-Status "Downloading $($Download.FileName)..."
-        Start-BitsTransfer -Source $Download.Url -Destination $part
-    } else {
-        $code = Invoke-Curl $Download.Url $part $total $Download.FileName
-        # 22 and 33: the server refused to resume, usually because the partial file is already
-        # whole or is from an older link. Start from zero once, but only if the server is
-        # answering: 22 is also any HTTP error, and that shouldn't cost gigabytes of progress.
-        if ($code -in 22, 33 -and (Test-Path -LiteralPath $part) -and (Test-ServerAnswers $Download.Url)) {
-            Write-Log "The server would not resume the download (curl error $code); starting again."
-            Remove-Item -LiteralPath $part -Force
+        $parallelDone = Invoke-FastDownload $fetchUrl $part $total $Download.FileName
+    }
+
+    if (-not $parallelDone) {
+        Remove-Item -LiteralPath "$part.chunks" -Force -ErrorAction SilentlyContinue
+        if (-not (Test-Path (Join-Path $env:SystemRoot 'System32\curl.exe'))) {
+            Set-Status "Downloading $($Download.FileName)..."
+            Start-BitsTransfer -Source $Download.Url -Destination $part
+        } else {
             $code = Invoke-Curl $Download.Url $part $total $Download.FileName
+            # 22 and 33: the server refused to resume, usually because the partial file is already
+            # whole or is from an older link. Start from zero once, but only if the server is
+            # answering: 22 is also any HTTP error, and that shouldn't cost gigabytes of progress.
+            if ($code -in 22, 33 -and (Test-Path -LiteralPath $part) -and (Test-ServerAnswers $Download.Url)) {
+                Write-Log "The server would not resume the download (curl error $code); starting again."
+                Remove-Item -LiteralPath $part -Force
+                $code = Invoke-Curl $Download.Url $part $total $Download.FileName
+            }
+            # Antivirus and work networks that look inside HTTPS often leave a certificate whose revocation
+            # can't be checked. The certificate is still checked, and so is the checksum afterwards.
+            if ($code -eq 35) {
+                Write-Log 'The secure connection failed (curl error 35); trying once without the revocation check.'
+                $code = Invoke-Curl $Download.Url $part $total $Download.FileName -NoRevocationCheck
+            }
+            if ($code -ne 0) { throw (Get-CurlMessage $code) }
         }
-        # Antivirus and work networks that look inside HTTPS often leave a certificate whose revocation
-        # can't be checked. The certificate is still checked, and so is the checksum afterwards.
-        if ($code -eq 35) {
-            Write-Log 'The secure connection failed (curl error 35); trying once without the revocation check.'
-            $code = Invoke-Curl $Download.Url $part $total $Download.FileName -NoRevocationCheck
-        }
-        if ($code -ne 0) { throw (Get-CurlMessage $code) }
     }
 
     $size = (Get-Item -LiteralPath $part).Length
     if ($total -and $size -ne $total) {
         Remove-Item -LiteralPath $part -Force
+        Remove-Item -LiteralPath "$part.chunks" -Force -ErrorAction SilentlyContinue
         throw ('The download came out the wrong size ({0:N0} bytes, expected {1:N0}). Click Install to download it again.' -f $size, $total)
     }
     Move-Item -LiteralPath $part -Destination $Path -Force
