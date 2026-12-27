@@ -42,6 +42,7 @@ namespace Hop
         readonly PillButton primary = new PillButton("", true), secondary = new PillButton("", false);
         readonly Timer poll = new Timer { Interval = 150 };
 
+        readonly Task<Engine> prestartedEngine;
         Engine engine;
         List<Distro> catalog;
         StartupInfo startup;
@@ -71,8 +72,9 @@ namespace Hop
             return Math.Min(dpiScale, Math.Min((float)room.Width / DesignWidth, (float)room.Height / DesignHeight));
         }
 
-        public MainForm()
+        public MainForm(Task<Engine> engineTask = null)
         {
+            prestartedEngine = engineTask;
             Text = "hop";
             using (var stream = typeof(MainForm).Assembly.GetManifestResourceStream("Hop.Icon.ico"))
                 Icon = new Icon(stream);

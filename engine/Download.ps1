@@ -29,7 +29,8 @@ function Get-WebText([string]$Url, [int]$Seconds = 60, [int]$Attempts = 3) {
 
 # The user's Downloads folder, wherever they have moved it, or a folder on the drive asked for.
 function Get-DownloadFolder([string]$Drive) {
-    $folder = try { (New-Object -ComObject Shell.Application).Namespace('shell:Downloads').Self.Path } catch { $null }
+    $folder = try { [Hop.Native]::GetDownloadsFolder() } catch { $null }
+    if (-not $folder) { $folder = try { (New-Object -ComObject Shell.Application).Namespace('shell:Downloads').Self.Path } catch { $null } }
     if (-not $folder -or -not (Test-Path -LiteralPath $folder)) { $folder = Join-Path $env:USERPROFILE 'Downloads' }
     if ($Drive -and -not $folder.StartsWith("$Drive`:", [StringComparison]::OrdinalIgnoreCase)) { $folder = "$Drive`:\hop" }
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
