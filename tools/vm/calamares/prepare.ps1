@@ -39,6 +39,7 @@ switch ($Action) {
         # Register-Installer runs it again.
         Update-BootConfig $distro $Path
         Copy-EspLoader $distro (Join-Path $Path 'EFI/BOOT') (Join-Path $Esp 'EFI/hop')
+        Hide-IsoLoader (Join-Path $Path 'EFI/BOOT')
         $Sync.Log | ForEach-Object { Write-Host $_ }
     }
     'steps' {

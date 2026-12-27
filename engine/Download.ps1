@@ -5,10 +5,10 @@ $OmarchyTried = @('4.0.*', '4.5.0-rc3', '4.5.0')
 # The newest of those, which omarchy.org keeps, for when it offers one hop hasn't tried yet.
 $OmarchyKnown = @{ Version = '4.5.0'; Url = 'https://iso.omarchy.org/omarchy-4.5.0-x86.iso'; Sha256 = '5d6288bc57f96f6231719830457582c846a2291985201c36a9a7d1216978b00f' }
 
-function Get-WebText([string]$Url) {
+function Get-WebText([string]$Url, [int]$Seconds = 60, [int]$Attempts = 3) {
     for ($attempt = 1; ; $attempt++) {
         try {
-            $content = (Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 60).Content
+            $content = (Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec $Seconds).Content
             if ($content -is [byte[]]) { $content = [Text.Encoding]::UTF8.GetString($content) }
             return $content
         } catch {
@@ -20,7 +20,7 @@ function Get-WebText([string]$Url) {
                 Write-Log 'The secure connection failed, so hop uses TLS 1.2 from now on.'
                 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
             }
-            if ($attempt -ge 3) { throw }
+            if ($attempt -ge $Attempts) { throw }
             Write-Log "Trying $Url again: $($_.Exception.Message)"
             Start-Sleep -Seconds 3
         }
@@ -116,6 +116,12 @@ function Resolve-Download($Distro) {
             if (-not $m.Success) { throw 'Could not find the Debian live ISO on cdimage.debian.org.' }
             return New-Download ($base + $m.Groups[2].Value) $m.Groups[1].Value 0
         }
+        'kali' {
+            $base = 'https://cdimage.kali.org/current/'
+            $m = [regex]::Match((Get-WebText ($base + 'SHA256SUMS')), '(?m)^([0-9a-fA-F]{64}) [ *](kali-linux-[\w.]+-installer-amd64\.iso)\s*$')
+            if (-not $m.Success) { throw 'Could not find the Kali Linux installer ISO on cdimage.kali.org.' }
+            return New-Download ($base + $m.Groups[2].Value) $m.Groups[1].Value 0
+        }
         'fedora' {
             # Fedora's own list has beta releases too, whose version isn't a plain number.
             $best = @(Get-WebText 'https://fedoraproject.org/releases.json' | ConvertFrom-Json) |
@@ -142,10 +148,13 @@ function Resolve-Download($Distro) {
             # the files and the checksums but no folder list, so the first mirror on their download page says which builds exist.
             $builds = [regex]::Matches((Get-WebText 'https://mirror.zyner.org/cachyos/ISO/desktop/'), 'href="(\d{6})/"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Descending
             foreach ($build in $builds) {
-                $url = "https://cdn77.cachyos.org/ISO/desktop/$build/cachyos-desktop-linux-$build.iso"
-                try { $sums = Get-WebText "$url.sha256" } catch { continue }
-                $m = [regex]::Match($sums, '^[0-9a-fA-F]{64}')
-                if ($m.Success) { return New-Download $url $m.Value 0 }
+                # Their CDN can't be reached from some places (issue #41). The mirror has the same files.
+                foreach ($server in 'https://cdn77.cachyos.org/ISO/desktop', 'https://mirror.zyner.org/cachyos/ISO/desktop') {
+                    $url = "$server/$build/cachyos-desktop-linux-$build.iso"
+                    try { $sums = Get-WebText "$url.sha256" 20 2 } catch { Write-Log "No answer from $(([uri]$server).Host)."; continue }
+                    $m = [regex]::Match($sums, '^[0-9a-fA-F]{64}')
+                    if ($m.Success) { return New-Download $url $m.Value 0 }
+                }
             }
             throw "Could not find the CachyOS ISO on CachyOS's download servers."
         }

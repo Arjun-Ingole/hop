@@ -46,7 +46,7 @@ FULL_NAME = 'hop'
 PASSWORD = 'Hopvm-Test-2026'
 # Added after hop's own edits, for this test only: a root shell on the serial port, to read logs with.
 TEST_ARGS = 'systemd.debug_shell=ttyS0'
-NAMES = {'debian': 'Debian', 'cachyos': 'CachyOS', 'nixos': 'NixOS', 'fedora-kde': 'Fedora KDE'}
+NAMES = {'debian': 'Debian', 'cachyos': 'CachyOS', 'nixos': 'NixOS', 'fedora-kde': 'Fedora KDE', 'kali': 'Kali Linux'}
 # Windows' numbers: Setup makes the first four, and hop's installer partition takes the next free one.
 NUMBERS = {'MSR': 2, 'C:': 3, 'Recovery': 4, 'HOPINSTALL': 5}
 # With Strategy 'prepared', hop makes Linux's two before its own. They're Linux's to change.
@@ -65,6 +65,9 @@ def grub_folder(distro):
 
 
 def test_args(distro):
+    if distro == 'kali':
+        # What's after --- goes in the installed system too, and its installer has no systemd.
+        return ''
     # NixOS signs its live user in on a serial console by itself.
     return 'console=ttyS0,115200 console=tty0' if distro == 'nixos' else TEST_ARGS
 
@@ -138,7 +141,8 @@ def write_vars(name, first, size, guid):
 def prepare(args):
     os.makedirs(OUT, exist_ok=True)
     prepared = is_prepared(args.distro)
-    iso = mount(args.iso, os.path.join(WORK, 'iso'), '-o', 'loop,ro')
+    # Kali's by its Joliet names, in any case, as Windows sees them.
+    iso = mount(args.iso, os.path.join(WORK, 'iso'), '-o', 'loop,ro' + (',norock,check=relaxed' if args.distro == 'kali' else ''))
     sizes = from_json(pwsh('sizes', args.distro, iso))
     log(json.dumps(sizes, indent=1))
     note(f'ISO {os.path.basename(args.iso)}: HOPINSTALL {sizes["InstallerGB"]} GB for {sizes["Bytes"]} bytes. '

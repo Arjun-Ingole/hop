@@ -9,7 +9,7 @@ function New-Entry([string]$Id, [string]$Name, [string]$Note, [string]$Source, [
         Id = $Id; Name = $Name; Version = $null; Note = $Note; Source = $Source; Color = $Color; Logo = $Logo
         Strategy = 'freespace'; SecureBootOff = $false; Kind = $null; Base = $null; Prefix = $null; Edition = $null
         Mode = $null; Alongside = $null; Manual = $null; ManualExtra = $null; Steps = $null
-        Live = $null; LiveFiles = $null; NoBitLocker = $false; MinGB = 0; Notes = $null; BootConfigs = $null; BootEdits = $null; GrubDir = $null; GrubPrefix = $null; BootFiles = $null; OwnEsp = $false; EspShell = $null; EspLinuxMB = 0; FullDisk = $null; SecondDisk = $null; Refused = $null
+        Live = $null; LiveFiles = $null; NoBitLocker = $false; MinGB = 0; Notes = $null; BootConfigs = $null; BootEdits = $null; GrubDir = $null; GrubPrefix = $null; GrubFile = 'BOOTX64.EFI'; BootFiles = $null; OwnEsp = $false; EspShell = $null; EspLinuxMB = 0; FullDisk = $null; SecondDisk = $null; Refused = $null
     }
     foreach ($key in $More.Keys) { $entry[$key] = $More[$key] }
     [pscustomobject]$entry
@@ -106,6 +106,17 @@ function Get-NixosBoot {
             '(?m)^([ \t]*initrd[ \t]+\S+/initrd)[ \t]*$' = '$1 newc:etc/systemd/system.control/sysroot-iso.mount.d/hop.conf:/EFI/BOOT/hop-iso.conf'
             '(?m)^([ \t]*)search --set=root --file /EFI/nixos-installer-image[ \t]*$' = "`$1search --no-floppy --label --set=root $InstallerLabel"
         }
+    }
+}
+
+# Kali's installer is Debian's, not a live system. It looks for its files on discs and USB drives only, and asks udev which
+# is which. So a rule, handed to its initrd by GRUB, says hop's partition is one of a USB drive. It then leaves that
+# partition alone, and can still use the rest of the disk.
+function Get-KaliBoot {
+    @{
+        Live = 'install.amd/gtk/initrd.gz'; GrubDir = 'boot/grub'; GrubPrefix = '/EFI/kali'; GrubFile = 'grubx64.efi'; BootConfigs = @('boot/grub/grub.cfg')
+        BootFiles = [ordered]@{ 'boot/grub/hop.rules' = "ENV{ID_FS_LABEL}==`"$InstallerLabel`", ENV{ID_BUS}=`"usb`", ENV{ID_TYPE}=`"disk`"`n" }
+        BootEdits = [ordered]@{ '(?m)^([ \t]*initrd[ \t]+/install\.amd/\S*initrd\.gz)[ \t]*$' = '$1 newc:usr/lib/udev/rules.d/61-hop.rules:/boot/grub/hop.rules' }
     }
 }
 
@@ -369,6 +380,15 @@ function Get-Catalog {
         New-MintEdition 'mate' 'Linux Mint MATE' 'Traditional'
         New-UbuntuFlavor 'edubuntu' 'Edubuntu' 'For students' '#A30B00' @{ FullDisk = (Get-FullDiskBoot 'casper') + @{ IsoGB = 7.5; Steps = $UbuntuErase } }
         New-UbuntuFlavor 'ubuntustudio' 'Ubuntu Studio' 'For creators' '#009BF9' @{ FullDisk = (Get-FullDiskBoot 'casper') + @{ IsoGB = 7; Steps = $UbuntuErase } }
+        New-Entry 'kali' 'Kali Linux' 'Security testing' 'cdimage.kali.org' '#367BF0' 'kali' ((Get-KaliBoot) + @{
+            Kind = 'kali'; SecureBootOff = $true; EspLinuxMB = 8; Mode = 'Guided - use the largest continuous free space'
+            Steps = @(
+                'At the menu that appears after restarting, press Enter on **Graphical install**.'
+                'Pick your language, location and keyboard, then fill in a name for the PC, your name and a password.'
+                'At **Partition disks**, choose **Guided - use the largest continuous free space**. That''s the {GB} GB hop set aside. Then choose **All files in one partition**.'
+                'Choose **Finish partitioning and write changes to disk**, check that only new partitions will be formatted, then choose **Yes**.'
+                'Leave **Software selection** as it is, or pick another desktop, then click **Continue**.'
+                "Don't choose **Guided - use entire disk**. The installer is running from this drive.") })
         New-Entry 'nixos' 'NixOS' 'Set up from one file' 'nixos.org' '#5277C3' 'nixos' ((Get-NixosBoot) + @{
             Kind = 'nixos'; SecureBootOff = $true; Strategy = 'prepared'; Mode = 'Manual partitioning'; OwnEsp = $true
             Steps = @(
@@ -400,6 +420,7 @@ function Get-KnownIso([string]$IsoPath) {
         '^elementaryos-' { return 'elementary' }
         '^pop-os_' { return 'pop' }
         '^nixos-graphical-' { return 'nixos' }
+        '^kali-linux-[\d.]+[a-z]?-installer-amd64' { return 'kali' }
         # Calamares, which Ubuntu's steps don't fit.
         '^lubuntu-' { return 'lubuntu' }
         '^ubuntu-unity-' { return 'ubuntu-unity' }
