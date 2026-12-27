@@ -365,9 +365,8 @@ Not covered: Secure Boot on, a real Windows on the same disk, and a real PC. Its
 
 ## Kali next to Windows, in a virtual PC, and issue #41
 
-[52075399963](https://github.com/Arjun-Ingole/hop/actions/runs/52075399963), with `tools/vm/debian/debianvm.py`, the real 2026.4 installer ISO by its
-checksum, a 100 MB EFI partition, 6 GB of memory and Secure Boot off. Its installer was clicked as the steps say. That run is red because the script
-misread one menu and an unreadable file stopped the screenshots: what follows is from its log.
+[52078291835](https://github.com/Arjun-Ingole/hop/actions/runs/52078291835), with `tools/vm/debian/debianvm.py`, the real 2026.4 installer ISO by its
+checksum, a 100 MB EFI partition, 6 GB of memory and Secure Boot off. Its installer was clicked as the steps say.
 
 - **It finds its files on `HOPINSTALL`** and offers only the free space. **Use entire disk** isn't on the list.
 - **It installs**, offline, in about 14 minutes and 16 GB. It made its own EFI partition, ext4 and swap in hop's 40 GB.
