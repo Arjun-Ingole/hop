@@ -326,7 +326,8 @@ function Invoke-CopyWatched([string[]]$Arguments, [string]$Target, [int64]$Total
 # The same size can still be damaged, which only shows up as the installer failing after the restart. The copy is read
 # from the disk itself: read the ordinary way, it would come back from Windows' memory, just as it was written.
 function Assert-SameFile([string]$Source, [string]$Copy) {
-    if ((Get-FileHash -LiteralPath $Source -Algorithm SHA256).Hash -ne (Get-DiskSha256 $Copy)) {
+    $srcHash = try { [Hop.FileCheck]::Sha256File($Source) } catch { (Get-FileHash -LiteralPath $Source -Algorithm SHA256).Hash }
+    if ($srcHash -ne (Get-DiskSha256 $Copy)) {
         throw "$(Split-Path $Source -Leaf) copied with damage. The drive may be failing. Check it for errors, then try again."
     }
 }
@@ -339,7 +340,7 @@ function Get-DiskSha256([string]$Path) {
             $Sync.CacheReadsOnly = $true
         }
     }
-    (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+    try { return [Hop.FileCheck]::Sha256File($Path) } catch { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
 }
 
 # Says how far the check has got, by size, without the copy's own byte count, which would read as copying again.
@@ -352,50 +353,17 @@ function Set-CheckProgress([int64]$Done, [int64]$Total) {
 function Copy-LiveFiles($Iso, [string]$Target) {
     $sourceRoot = "$($Iso.Letter):\"
     $targetRoot = "$Target`:\"
-    $folder = Split-Path $Iso.LiveFiles[0].FullName.Substring($sourceRoot.Length) -Parent
-    $names = @($Iso.LiveFiles | ForEach-Object { $_.Name })
-    Invoke-CopyWatched (@((Join-Path $sourceRoot $folder), (Join-Path $targetRoot $folder)) + $names + @('/R:2', '/W:2', '/NP', '/NFL', '/NDL', '/NJH', '/NJS')) $Target $Iso.LiveBytes 'the live system'
-    Set-ByteProgress 0 0
-    [int64]$checked = 0
-    foreach ($file in $Iso.LiveFiles) {
-        $copy = Get-Item -LiteralPath (Join-Path $targetRoot $file.FullName.Substring($sourceRoot.Length)) -Force -ErrorAction SilentlyContinue
-        if (-not $copy -or $copy.Length -ne $file.Length) { throw "$($file.Name) did not copy to the second installer partition." }
-        Set-CheckProgress $checked $Iso.LiveBytes
-        Assert-SameFile $file.FullName $copy.FullName
-        $checked += $file.Length
-    }
+    $paths = @($Iso.LiveFiles | ForEach-Object { $_.FullName })
+    [Hop.InstallerCopy]::CopyAndVerifyFiles($sourceRoot, $targetRoot, [string[]]$paths, [int64]$Iso.LiveBytes, 'the live system', $Sync)
     Write-Log 'Live system copied and checked.'
 }
 
 function Copy-Installer($Iso, [string]$Target) {
-    # robocopy instead of Copy-Item: it keeps hidden folders like .disk that the live system needs.
-    $arguments = @("$($Iso.Letter):\", "$Target`:\", '/E', '/R:2', '/W:2', '/NP', '/NFL', '/NDL', '/NJH', '/NJS')
-    $live = @($Iso.LiveFiles | Where-Object { $_ } | ForEach-Object { $_.FullName })
-    if ($live.Count) { $arguments += @('/XF') + $live }
-    Invoke-CopyWatched $arguments $Target $Iso.Bytes 'the installer'
-
-    # Check file by file. Comparing totals doesn't work: Windows adds its own
-    # "System Volume Information" folder to every drive with a letter.
     $sourceRoot = "$($Iso.Letter):\"
     $targetRoot = "$Target`:\"
-    $missing = New-Object System.Collections.Generic.List[string]
-    Set-ByteProgress 0 0
-    [int64]$checked = 0
-    foreach ($file in Get-ChildItem -LiteralPath $sourceRoot -Recurse -Force -File) {
-        if ($file.FullName -in $live) { continue }
-        $relative = $file.FullName.Substring($sourceRoot.Length)
-        $copy = Get-Item -LiteralPath (Join-Path $targetRoot $relative) -Force -ErrorAction SilentlyContinue
-        if (-not $copy -or $copy.Length -ne $file.Length) { $missing.Add($relative) }
-        else {
-            Set-CheckProgress $checked $Iso.Bytes
-            Assert-SameFile $file.FullName $copy.FullName
-            $checked += $file.Length
-        }
-    }
-    if ($missing.Count) {
-        foreach ($name in $missing) { Write-Log "Not copied: $name" }
-        throw "$($missing.Count) installer file(s) did not copy, for example $($missing[0]). The full list is under Show details."
-    }
+    $live = @($Iso.LiveFiles | Where-Object { $_ } | ForEach-Object { $_.FullName })
+    # Single-pass copy + CNG SHA-256 of source, then full FILE_FLAG_NO_BUFFERING disk read-back verification.
+    [Hop.InstallerCopy]::CopyAndVerifyTree($sourceRoot, $targetRoot, [string[]]$live, [int64]$Iso.Bytes, 'the installer', $Sync)
     Write-Log 'Installer files copied and checked.'
     # Offline packages are a convenience: a problem here must not cost a finished copy.
     try { Repair-ShortenedNames $targetRoot } catch { Write-Log "Could not check package names: $($_.Exception.Message)" }
@@ -422,16 +390,19 @@ function Get-PackagePaths([string]$Root) {
 # name, which FAT32 can hold, so the installer wouldn't find the file until it is renamed.
 function Repair-ShortenedNames([string]$Root) {
     $known = @(Get-PackagePaths $Root)
+    if (-not $known.Count) { return }
+    $knownSet = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($k in $known) { [void]$knownSet.Add($k) }
     foreach ($relative in $known) {
         $path = Join-Path $Root ($relative -replace '/', '\')
-        if (Test-Path -LiteralPath $path) { continue }
+        if ([IO.File]::Exists($path)) { continue }
         $folder = Split-Path $path -Parent
-        if (-not (Test-Path -LiteralPath $folder)) { continue }
+        if (-not [IO.Directory]::Exists($folder)) { continue }
         $name = Split-Path $path -Leaf
         $extension = [IO.Path]::GetExtension($name)
         $matches_ = @(Get-ChildItem -LiteralPath $folder -Force -File | Where-Object {
                 $_.Extension -eq $extension -and $name.StartsWith($_.BaseName) -and $_.BaseName.Length -ge 40 -and
-                (($relative.Substring(0, $relative.Length - $name.Length) + $_.Name) -notin $known)
+                (-not $knownSet.Contains(($relative.Substring(0, $relative.Length - $name.Length) + $_.Name)))
             })
         # More than one candidate would be a guess.
         if ($matches_.Count -eq 1) {
