@@ -62,6 +62,15 @@ Don't choose **Use entire disk**.
 2. The rest is the same as Fedora, from step 3 above.
 3. After the restart, click **Begin Setup** to make your account.
 
+## Kali Linux
+
+1. At the menu after restarting, press Enter on **Graphical install**.
+2. Pick your language, location and keyboard. Fill in a name for the PC, your name and a password.
+3. At **Partition disks**, choose **Guided - use the largest continuous free space**, then **All files in one partition**.
+4. Choose **Finish partitioning and write changes to disk**. It lists what it formats: only its own new **ESP**, **ext4** and **swap**. Then choose **Yes**.
+5. Leave **Software selection** as it is and click **Continue**. It takes a while.
+6. It says to remove the installation media at the end. There's nothing to remove. Click **Continue**.
+
 ## NixOS
 
 It needs the internet, so connect first, from the menu at the top right. The installer opens by itself.

@@ -164,7 +164,7 @@ def check(args):
                     cvm.inspect_root(system, failures, args.stage, marker=False)
                     run('df', '-h', system)
                     note('Used by Kali: ' + run('df', '-h', '--output=used', system, capture=True).split()[-1])
-                    os.system(f'cp {system}/var/log/installer/syslog {OUT}/installer-syslog.txt')
+                    os.system(f'cp {system}/var/log/installer/syslog {OUT}/installer-syslog.txt; chmod 644 {OUT}/installer-syslog.txt')
                     break
             finally:
                 run('umount', system, check=False)
@@ -211,7 +211,8 @@ def loop(args):
             note(f'{what}: ' + ' | '.join(lines[:6]))
             screen = vm.look('loop')
             note(f'{what}: ' + words(screen, 500))
-            installer = screen.has('Graphical install')
+            # The firmware's own word: its menu is too small to read well.
+            installer = 'starting Boot0050' in vm.text
             note(f'{what}: started {"THE INSTALLER AGAIN" if installer else "something else"}')
             if installer == hidden:
                 failures.append(what)

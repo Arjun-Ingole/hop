@@ -363,6 +363,26 @@ time **Share disk with other operating systems** has been seen through to the en
 
 Not covered: Secure Boot on, a real Windows on the same disk, and a real PC. Its loader and kernel are signed as Fedora Workstation's are.
 
+## Kali next to Windows, in a virtual PC, and issue #41
+
+[52075399963](https://github.com/Arjun-Ingole/hop/actions/runs/52075399963), with `tools/vm/debian/debianvm.py`, the real 2026.4 installer ISO by its
+checksum, a 100 MB EFI partition, 6 GB of memory and Secure Boot off. Its installer was clicked as the steps say. That run is red because the script
+misread one menu and an unreadable file stopped the screenshots: what follows is from its log.
+
+- **It finds its files on `HOPINSTALL`** and offers only the free space. **Use entire disk** isn't on the list.
+- **It installs**, offline, in about 14 minutes and 16 GB. It made its own EFI partition, ext4 and swap in hop's 40 GB.
+- **It starts** `\EFI\kali\grubx64.efi` from its own EFI partition, to its login screen. Its menu lists Windows Boot Manager.
+- **Windows' side stayed as it was**, byte for byte, with nothing changed or added on Windows' EFI partition.
+
+**Issue #41, replayed on the same disk.** An entry like the Acer's, `HDD0`, naming `HOPINSTALL` and no file, was put first in `BootOrder`.
+
+| `\EFI\BOOT` on `HOPINSTALL` | The firmware | What started |
+| --- | --- | --- |
+| `HOPX64.EFI`, as hop leaves it now | `failed to load Boot0050 ... Not Found`, then `starting Boot0008 "kali"` | Kali |
+| `BOOTX64.EFI`, as in 0.3.8 | `starting Boot0050` | Kali's installer again |
+
+Not covered: that Acer itself, a real Windows on the same disk, and a real PC.
+
 ## Shrinking from outside Windows
 
 `.github/workflows/shrink.yml` builds hop's shrink tool in a Fedora container and tests it three ways. See
@@ -489,7 +509,7 @@ Note which of these you ran in your pull request. Anything touching disks or boo
 - [ ] Click **Later**, then restart Windows yourself: Windows starts, not the installer
 - [ ] Turn on Controlled Folder Access: making partitions still works, or the error explains why
 - [ ] Zorin OS or any Linux Mint next to Windows: click through the steps yourself, press **Restart Now**, and check Windows still starts
-- [ ] NixOS and Fedora KDE next to Windows on a real PC: install, start both systems, then remove the installer in hop
+- [ ] NixOS, Fedora KDE and Kali next to Windows on a real PC: install, start both systems, then remove the installer in hop
 - [ ] Those on a second disk: refused before anything changes, with the reason
 - [ ] Plug in a USB stick with an Ubuntu ISO written to it: warned before starting, refused at restart
 - [ ] Click Cancel as "Making room" begins: either it cancels with the disk untouched, or the install carries on
