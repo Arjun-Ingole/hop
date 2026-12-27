@@ -73,9 +73,12 @@ def drive(vm):
         elif time.time() - changed > 1200:
             raise RuntimeError('Nothing has changed for twenty minutes:\n' + text)
         last = key
-        if screen.has('Installation step failed', 'Failed to', 'No installation media', 'unable to install', 'bad archive mirror', 'Load CD-ROM drivers', 'load drivers from removable media'):
+        # Word for word: these are close to what it says when all is well.
+        flat = ' '.join(text.lower().split())
+        if any(p in flat for p in ('step failed', 'failed to', 'no installation media', 'cannot be mounted', 'unable to install', 'bad archive mirror',
+                                   'no kernel modules', 'not detected', 'was not found', 'an error', 'drivers from removable media')):
             raise RuntimeError('The installer stopped:\n' + text)
-        if screen.has('Installation complete', 'Installation is complete') and once('finish'):
+        if ('installation complete' in flat or 'installation is complete' in flat) and once('finish'):
             mark = len(vm.text)
             go_on(vm, screen)
             found = vm.wait_serial(r'BdsDxe: (loading|starting) Boot\w+ "[^"]*"', 300, mark)
