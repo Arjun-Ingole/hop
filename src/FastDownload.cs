@@ -24,7 +24,8 @@ namespace Hop
     {
         const long MinParallelBytes = 16L * 1024 * 1024;
         const int DefaultConnections = 6;
-        const int ChunkBytes = 4 * 1024 * 1024;
+        const int MinChunkBytes = 8 * 1024 * 1024;
+        const int MaxChunkBytes = 32 * 1024 * 1024;
         const int ReadBufferBytes = 256 * 1024;
         const int RequestTimeoutMs = 30000;
         const int ReadWriteTimeoutMs = 30000;
@@ -141,7 +142,8 @@ namespace Hop
             ServicePointManager.Expect100Continue = false;
 
             string statePath = partPath + ".chunks";
-            int chunkCount = (int)((totalSize + ChunkBytes - 1) / ChunkBytes);
+            int chunkBytes = ChooseChunkBytes(totalSize, connections);
+            int chunkCount = (int)((totalSize + chunkBytes - 1) / chunkBytes);
             bool[] completed = new bool[chunkCount];
             long alreadyDone = 0;
 
@@ -149,12 +151,12 @@ namespace Hop
             if (partExists)
             {
                 // A partial file without our chunk map belongs to curl's sequential resume; don't overwrite it.
-                if (!File.Exists(statePath) || !LoadChunkMap(statePath, totalSize, ChunkBytes, completed))
+                if (!File.Exists(statePath) || !LoadChunkMap(statePath, totalSize, chunkBytes, completed))
                     return false;
                 if (new FileInfo(partPath).Length != totalSize)
                     return false;
                 for (int i = 0; i < chunkCount; i++)
-                    if (completed[i]) alreadyDone += ChunkLength(i, totalSize);
+                    if (completed[i]) alreadyDone += ChunkLength(i, chunkBytes, totalSize);
             }
             else
             {
@@ -162,7 +164,7 @@ namespace Hop
                 // Pre-allocate the target size once (non-sparse on NTFS) so parallel writes don't race on EOF.
                 using (var create = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
                     create.SetLength(totalSize);
-                SaveChunkMap(statePath, totalSize, ChunkBytes, completed);
+                SaveChunkMap(statePath, totalSize, chunkBytes, completed);
             }
 
             var queue = new ConcurrentQueue<int>();
@@ -215,8 +217,8 @@ namespace Hop
                             {
                                 while (!cts.IsCancellationRequested && queue.TryDequeue(out int idx))
                                 {
-                                    long start = (long)idx * ChunkBytes;
-                                    long len = ChunkLength(idx, totalSize);
+                                    long start = (long)idx * chunkBytes;
+                                    long len = ChunkLength(idx, chunkBytes, totalSize);
                                     long end = start + len - 1;
                                     bool ok = false;
 
@@ -290,9 +292,9 @@ namespace Hop
                                     {
                                         completed[idx] = true;
                                         nowDone = ++completedChunks;
-                                        if (nowDone - lastSavedChunks >= 8)
+                                        if (nowDone - lastSavedChunks >= 4)
                                         {
-                                            SaveChunkMap(statePath, totalSize, ChunkBytes, completed);
+                                            SaveChunkMap(statePath, totalSize, chunkBytes, completed);
                                             lastSavedChunks = nowDone;
                                         }
                                     }
@@ -313,7 +315,7 @@ namespace Hop
 
                 if (fatal != null)
                 {
-                    lock (mapLock) SaveChunkMap(statePath, totalSize, ChunkBytes, completed);
+                    lock (mapLock) SaveChunkMap(statePath, totalSize, chunkBytes, completed);
                     // Let curl.exe take over cleanly on a fresh file if parallel failed (e.g. rate limit or TLS revocation).
                     TryDelete(statePath);
                     TryDelete(partPath);
@@ -322,7 +324,7 @@ namespace Hop
 
                 if (cts.IsCancellationRequested)
                 {
-                    lock (mapLock) SaveChunkMap(statePath, totalSize, ChunkBytes, completed);
+                    lock (mapLock) SaveChunkMap(statePath, totalSize, chunkBytes, completed);
                     throw new OperationCanceledException();
                 }
 
@@ -350,7 +352,7 @@ namespace Hop
                 }
                 if (cts.IsCancellationRequested && fatal == null)
                 {
-                    lock (mapLock) SaveChunkMap(statePath, totalSize, ChunkBytes, completed);
+                    lock (mapLock) SaveChunkMap(statePath, totalSize, chunkBytes, completed);
                     throw new OperationCanceledException("Download cancelled.", ex);
                 }
                 TryDelete(statePath);
@@ -365,10 +367,18 @@ namespace Hop
             }
         }
 
-        static long ChunkLength(int idx, long totalSize)
+        static int ChooseChunkBytes(long totalSize, int connections)
         {
-            long start = (long)idx * ChunkBytes;
-            return Math.Min(ChunkBytes, totalSize - start);
+            long target = totalSize / Math.Max(1, connections * 4L);
+            // Round to whole MiB between 8 MiB and 32 MiB to keep HTTP overhead low while still balancing workers.
+            long mib = Math.Max(MinChunkBytes, Math.Min(MaxChunkBytes, ((target + (1L << 20) - 1) >> 20) << 20));
+            return (int)mib;
+        }
+
+        static long ChunkLength(int idx, int chunkBytes, long totalSize)
+        {
+            long start = (long)idx * chunkBytes;
+            return Math.Min(chunkBytes, totalSize - start);
         }
 
         static void SaveChunkMap(string path, long totalSize, int chunkBytes, bool[] completed)

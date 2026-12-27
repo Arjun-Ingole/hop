@@ -340,7 +340,11 @@ function Test-ServerAnswers([string]$Url) {
 }
 
 function Invoke-FastDownload([string]$Url, [string]$Part, [int64]$Total, [string]$Name) {
-    try { [Hop.FastDownload]::Download($Url, $Part, $Total, $Name, $Sync) } catch [OperationCanceledException] { throw } catch {
+    try {
+        $ok = [Hop.FastDownload]::Download($Url, $Part, $Total, $Name, $Sync)
+        if ($ok) { Write-Log "Downloaded $Name over parallel HTTPS connections." }
+        $ok
+    } catch [OperationCanceledException] { throw } catch {
         Write-Log "Parallel download fell back to curl: $($_.Exception.Message)"
         $false
     }
