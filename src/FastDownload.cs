@@ -1,0 +1,405 @@
+using System;
+using System.Collections;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Net;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Hop
+{
+    public sealed class HeadInfo
+    {
+        public string FinalUrl;
+        public long ContentLength;
+        public bool AcceptsRanges;
+    }
+
+    /// <summary>
+    /// Multi-connection HTTPS range downloader with strict HTTPS-only redirects, dynamic chunk scheduling,
+    /// resumable chunk tracking, and clean fallback to curl.exe when a server doesn't support ranges.
+    /// The caller still verifies the official SHA-256 checksum on the final file.
+    /// </summary>
+    public static class FastDownload
+    {
+        const long MinParallelBytes = 16L * 1024 * 1024;
+        const int DefaultConnections = 6;
+        const int ChunkBytes = 4 * 1024 * 1024;
+        const int ReadBufferBytes = 256 * 1024;
+        const int RequestTimeoutMs = 30000;
+        const int ReadWriteTimeoutMs = 30000;
+        const int MaxChunkAttempts = 4;
+
+        static readonly object cancelLock = new object();
+        static CancellationTokenSource activeCancel;
+
+        /// <summary>Cancels any in-progress multi-connection download immediately.</summary>
+        public static void CancelActive()
+        {
+            lock (cancelLock)
+            {
+                try { activeCancel?.Cancel(); } catch { }
+            }
+        }
+
+        static void EnsureHttps(Uri uri)
+        {
+            if (uri == null || !uri.IsAbsoluteUri || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Refusing to download from a non-HTTPS address.");
+        }
+
+        /// <summary>
+        /// Follows up to 10 redirects manually so every single hop is verified to stay HTTPS.
+        /// Returns the final HTTPS response; caller must dispose it.
+        /// </summary>
+        static HttpWebResponse SendHttps(string url, string method, long? rangeStart, long? rangeEnd, CancellationToken cancel)
+        {
+            string current = url;
+            for (int hops = 0; hops < 10; hops++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                if (!Uri.TryCreate(current, UriKind.Absolute, out Uri uri))
+                    throw new InvalidOperationException("Refusing to download from an unexpected address.");
+                EnsureHttps(uri);
+
+                var req = (HttpWebRequest)WebRequest.Create(uri);
+                req.Method = method;
+                req.AllowAutoRedirect = false;
+                req.Timeout = RequestTimeoutMs;
+                req.ReadWriteTimeout = ReadWriteTimeoutMs;
+                req.KeepAlive = true;
+                req.UserAgent = "hop";
+                if (rangeStart.HasValue && rangeEnd.HasValue)
+                    req.AddRange(rangeStart.Value, rangeEnd.Value);
+
+                using (cancel.Register(() => { try { req.Abort(); } catch { } }))
+                {
+                    HttpWebResponse resp;
+                    try
+                    {
+                        resp = (HttpWebResponse)req.GetResponse();
+                    }
+                    catch (WebException ex) when (ex.Response is HttpWebResponse errResp)
+                    {
+                        int code = (int)errResp.StatusCode;
+                        if (code >= 300 && code < 400 && !string.IsNullOrEmpty(errResp.Headers["Location"]))
+                        {
+                            string loc = errResp.Headers["Location"];
+                            errResp.Dispose();
+                            current = new Uri(uri, loc).AbsoluteUri;
+                            continue;
+                        }
+                        throw;
+                    }
+
+                    int status = (int)resp.StatusCode;
+                    if (status >= 300 && status < 400 && !string.IsNullOrEmpty(resp.Headers["Location"]))
+                    {
+                        string loc = resp.Headers["Location"];
+                        resp.Dispose();
+                        current = new Uri(uri, loc).AbsoluteUri;
+                        continue;
+                    }
+                    EnsureHttps(resp.ResponseUri);
+                    return resp;
+                }
+            }
+            throw new InvalidOperationException("Too many redirects while contacting the download server.");
+        }
+
+        /// <summary>
+        /// Probes the URL with an HTTPS HEAD request (following only HTTPS redirects) to learn
+        /// the final URL, Content-Length, and whether the server advertises Accept-Ranges: bytes.
+        /// </summary>
+        public static HeadInfo Probe(string url)
+        {
+            using (var resp = SendHttps(url, "HEAD", null, null, CancellationToken.None))
+            {
+                string ranges = resp.Headers["Accept-Ranges"] ?? "";
+                bool accepts = ranges.IndexOf("bytes", StringComparison.OrdinalIgnoreCase) >= 0;
+                return new HeadInfo
+                {
+                    FinalUrl = resp.ResponseUri.AbsoluteUri,
+                    ContentLength = resp.ContentLength > 0 ? resp.ContentLength : 0,
+                    AcceptsRanges = accepts,
+                };
+            }
+        }
+
+        /// <summary>
+        /// Downloads a file over multiple parallel HTTPS range connections.
+        /// Returns true on complete success, false if the server does not support parallel ranges
+        /// (so the caller should fall back to curl.exe). Throws OperationCanceledException on cancel.
+        /// </summary>
+        public static bool Download(string url, string partPath, long totalSize, string displayName, Hashtable sync, int connections = DefaultConnections)
+        {
+            if (totalSize < MinParallelBytes) return false;
+            EnsureHttps(new Uri(url));
+
+            if (ServicePointManager.DefaultConnectionLimit < connections + 4)
+                ServicePointManager.DefaultConnectionLimit = connections + 4;
+            ServicePointManager.Expect100Continue = false;
+
+            string statePath = partPath + ".chunks";
+            int chunkCount = (int)((totalSize + ChunkBytes - 1) / ChunkBytes);
+            bool[] completed = new bool[chunkCount];
+            long alreadyDone = 0;
+
+            bool partExists = File.Exists(partPath);
+            if (partExists)
+            {
+                // A partial file without our chunk map belongs to curl's sequential resume; don't overwrite it.
+                if (!File.Exists(statePath) || !LoadChunkMap(statePath, totalSize, ChunkBytes, completed))
+                    return false;
+                if (new FileInfo(partPath).Length != totalSize)
+                    return false;
+                for (int i = 0; i < chunkCount; i++)
+                    if (completed[i]) alreadyDone += ChunkLength(i, totalSize);
+            }
+            else
+            {
+                TryDelete(statePath);
+                // Pre-allocate the target size once (non-sparse on NTFS) so parallel writes don't race on EOF.
+                using (var create = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
+                    create.SetLength(totalSize);
+                SaveChunkMap(statePath, totalSize, ChunkBytes, completed);
+            }
+
+            var queue = new ConcurrentQueue<int>();
+            for (int i = 0; i < chunkCount; i++)
+                if (!completed[i]) queue.Enqueue(i);
+
+            if (queue.IsEmpty)
+            {
+                TryDelete(statePath);
+                return true;
+            }
+
+            var cts = new CancellationTokenSource();
+            lock (cancelLock) activeCancel = cts;
+            if (sync != null) sync["DownloadCancel"] = cts;
+
+            long bytesDone = alreadyDone;
+            int unsupportedRange = 0;
+            Exception fatal = null;
+            object mapLock = new object();
+            long lastSavedChunks = 0;
+            long completedChunks = 0;
+
+            Action updateProgress = () =>
+            {
+                if (sync == null) return;
+                long done = Interlocked.Read(ref bytesDone);
+                if (done > totalSize) done = totalSize;
+                sync["Bytes"] = done;
+                sync["TotalBytes"] = totalSize;
+                sync["Percent"] = (int)Math.Min(100, 100.0 * done / totalSize);
+                sync["Status"] = totalSize < (1L << 30)
+                    ? string.Format("Downloading {0}... {1:N0} of {2:N0} MB", displayName, done / (1024.0 * 1024.0), totalSize / (1024.0 * 1024.0))
+                    : string.Format("Downloading {0}... {1:N1} of {2:N1} GB", displayName, done / (1024.0 * 1024.0 * 1024.0), totalSize / (1024.0 * 1024.0 * 1024.0));
+            };
+
+            try
+            {
+                updateProgress();
+                using (var timer = new Timer(_ => updateProgress(), null, 200, 200))
+                {
+                    int workerCount = Math.Min(connections, Math.Max(1, queue.Count));
+                    var tasks = new Task[workerCount];
+                    for (int w = 0; w < workerCount; w++)
+                    {
+                        tasks[w] = Task.Run(() =>
+                        {
+                            var buffer = new byte[ReadBufferBytes];
+                            using (var fs = new FileStream(partPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, ReadBufferBytes))
+                            {
+                                while (!cts.IsCancellationRequested && queue.TryDequeue(out int idx))
+                                {
+                                    long start = (long)idx * ChunkBytes;
+                                    long len = ChunkLength(idx, totalSize);
+                                    long end = start + len - 1;
+                                    bool ok = false;
+
+                                    for (int attempt = 1; attempt <= MaxChunkAttempts && !cts.IsCancellationRequested; attempt++)
+                                    {
+                                        long chunkWritten = 0;
+                                        try
+                                        {
+                                            using (var resp = SendHttps(url, "GET", start, end, cts.Token))
+                                            {
+                                                if (resp.StatusCode != HttpStatusCode.PartialContent)
+                                                {
+                                                    Interlocked.Exchange(ref unsupportedRange, 1);
+                                                    cts.Cancel();
+                                                    return;
+                                                }
+                                                fs.Seek(start, SeekOrigin.Begin);
+                                                using (var net = resp.GetResponseStream())
+                                                {
+                                                    while (chunkWritten < len)
+                                                    {
+                                                        cts.Token.ThrowIfCancellationRequested();
+                                                        int want = (int)Math.Min(buffer.Length, len - chunkWritten);
+                                                        int read = net.Read(buffer, 0, want);
+                                                        if (read == 0) break;
+                                                        fs.Write(buffer, 0, read);
+                                                        chunkWritten += read;
+                                                        Interlocked.Add(ref bytesDone, read);
+                                                    }
+                                                }
+                                            }
+                                            if (chunkWritten == len)
+                                            {
+                                                ok = true;
+                                                break;
+                                            }
+                                            // Short read: roll back progress for this chunk and retry.
+                                            Interlocked.Add(ref bytesDone, -chunkWritten);
+                                        }
+                                        catch (OperationCanceledException)
+                                        {
+                                            Interlocked.Add(ref bytesDone, -chunkWritten);
+                                            throw;
+                                        }
+                                        catch (Exception ex)
+                                        {
+                                            Interlocked.Add(ref bytesDone, -chunkWritten);
+                                            if (cts.IsCancellationRequested) return;
+                                            if (attempt >= MaxChunkAttempts)
+                                            {
+                                                Interlocked.CompareExchange(ref fatal, ex, null);
+                                                cts.Cancel();
+                                                return;
+                                            }
+                                            Thread.Sleep(Math.Min(4000, attempt * 1000));
+                                        }
+                                    }
+
+                                    if (!ok)
+                                    {
+                                        if (!cts.IsCancellationRequested)
+                                        {
+                                            Interlocked.CompareExchange(ref fatal, new IOException($"Incomplete chunk {idx}."), null);
+                                            cts.Cancel();
+                                        }
+                                        return;
+                                    }
+
+                                    long nowDone;
+                                    lock (mapLock)
+                                    {
+                                        completed[idx] = true;
+                                        nowDone = ++completedChunks;
+                                        if (nowDone - lastSavedChunks >= 8)
+                                        {
+                                            SaveChunkMap(statePath, totalSize, ChunkBytes, completed);
+                                            lastSavedChunks = nowDone;
+                                        }
+                                    }
+                                }
+                                fs.Flush(false);
+                            }
+                        });
+                    }
+                    Task.WaitAll(tasks);
+                }
+
+                if (Volatile.Read(ref unsupportedRange) != 0)
+                {
+                    TryDelete(statePath);
+                    TryDelete(partPath);
+                    return false;
+                }
+
+                if (fatal != null)
+                {
+                    lock (mapLock) SaveChunkMap(statePath, totalSize, ChunkBytes, completed);
+                    // Let curl.exe take over cleanly on a fresh file if parallel failed (e.g. rate limit or TLS revocation).
+                    TryDelete(statePath);
+                    TryDelete(partPath);
+                    return false;
+                }
+
+                if (cts.IsCancellationRequested)
+                {
+                    lock (mapLock) SaveChunkMap(statePath, totalSize, ChunkBytes, completed);
+                    throw new OperationCanceledException();
+                }
+
+                for (int i = 0; i < chunkCount; i++)
+                {
+                    if (!completed[i])
+                    {
+                        TryDelete(statePath);
+                        TryDelete(partPath);
+                        return false;
+                    }
+                }
+
+                updateProgress();
+                TryDelete(statePath);
+                return true;
+            }
+            catch (AggregateException ex)
+            {
+                if (Volatile.Read(ref unsupportedRange) != 0)
+                {
+                    TryDelete(statePath);
+                    TryDelete(partPath);
+                    return false;
+                }
+                if (cts.IsCancellationRequested && fatal == null)
+                {
+                    lock (mapLock) SaveChunkMap(statePath, totalSize, ChunkBytes, completed);
+                    throw new OperationCanceledException("Download cancelled.", ex);
+                }
+                TryDelete(statePath);
+                TryDelete(partPath);
+                return false;
+            }
+            finally
+            {
+                lock (cancelLock) { if (activeCancel == cts) activeCancel = null; }
+                if (sync != null) sync["DownloadCancel"] = null;
+                cts.Dispose();
+            }
+        }
+
+        static long ChunkLength(int idx, long totalSize)
+        {
+            long start = (long)idx * ChunkBytes;
+            return Math.Min(ChunkBytes, totalSize - start);
+        }
+
+        static void SaveChunkMap(string path, long totalSize, int chunkBytes, bool[] completed)
+        {
+            try
+            {
+                var chars = new char[completed.Length];
+                for (int i = 0; i < completed.Length; i++) chars[i] = completed[i] ? '1' : '0';
+                File.WriteAllText(path, $"{totalSize}|{chunkBytes}|{new string(chars)}");
+            }
+            catch { }
+        }
+
+        static bool LoadChunkMap(string path, long expectedTotal, int expectedChunk, bool[] completed)
+        {
+            try
+            {
+                string[] parts = File.ReadAllText(path).Trim().Split('|');
+                if (parts.Length != 3) return false;
+                if (!long.TryParse(parts[0], out long total) || total != expectedTotal) return false;
+                if (!int.TryParse(parts[1], out int chunk) || chunk != expectedChunk) return false;
+                if (parts[2].Length != completed.Length) return false;
+                for (int i = 0; i < completed.Length; i++) completed[i] = parts[2][i] == '1';
+                return true;
+            }
+            catch { return false; }
+        }
+
+        static void TryDelete(string path)
+        {
+            try { if (File.Exists(path)) File.Delete(path); } catch { }
+        }
+    }
+}

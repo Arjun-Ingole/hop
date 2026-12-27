@@ -414,7 +414,11 @@ function Remove-OldDownloads([string]$Selection) {
     Set-Status 'Deleting old downloads...'
     $left = New-Object Collections.ArrayList
     foreach ($path in $old.Paths) {
-        try { Remove-Item -LiteralPath $path -Force; Write-Log "Deleted $path." }
+        try {
+            Remove-Item -LiteralPath $path -Force
+            if ($path -like '*.part') { Remove-Item -LiteralPath "$path.chunks" -Force -ErrorAction SilentlyContinue }
+            Write-Log "Deleted $path."
+        }
         catch { [void]$left.Add((Split-Path $path -Leaf)); Write-Log "Could not delete $path`: $($_.Exception.Message)" }
     }
     Set-Downloads @(Read-Downloads | Where-Object { (Test-Path -LiteralPath $_) -or (Test-Path -LiteralPath "$_.part") })
