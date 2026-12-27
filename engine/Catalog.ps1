@@ -381,7 +381,7 @@ function Get-Catalog {
         New-UbuntuFlavor 'edubuntu' 'Edubuntu' 'For students' '#A30B00' @{ FullDisk = (Get-FullDiskBoot 'casper') + @{ IsoGB = 7.5; Steps = $UbuntuErase } }
         New-UbuntuFlavor 'ubuntustudio' 'Ubuntu Studio' 'For creators' '#009BF9' @{ FullDisk = (Get-FullDiskBoot 'casper') + @{ IsoGB = 7; Steps = $UbuntuErase } }
         New-Entry 'kali' 'Kali Linux' 'Security testing' 'cdimage.kali.org' '#367BF0' 'kali' ((Get-KaliBoot) + @{
-            Kind = 'kali'; SecureBootOff = $true; EspLinuxMB = 8; Mode = 'Guided - use the largest continuous free space'
+            Kind = 'kali'; SecureBootOff = $true; EspLinuxMB = 8; Manual = 'Manual'
             Steps = @(
                 'At the menu that appears after restarting, press Enter on **Graphical install**.'
                 'Pick your language, location and keyboard, then fill in a name for the PC, your name and a password.'
