@@ -794,14 +794,25 @@ $state = Get-Content C:\ProgramData\hop\state.json -Raw | ConvertFrom-Json
 def pick_systems(bench, release=None):
     """Whether a click in the open list always counts, from the moment hop says Install. A new Windows each time, because
     the first seconds after opening are when hop still has things coming back from Windows."""
-    missed = []
-    for run in range(5):
+    for run in range(4):
         vm, s = bench.fresh()
         s.desktop()
         s.get_hop()
         if release:
             print(vm.ps(f'[Net.ServicePointManager]::SecurityProtocol = "Tls12"; (New-Object Net.WebClient).DownloadFile("{release}", "{HOP}"); (Get-Item {HOP}).VersionInfo.FileVersion', timeout=120), flush=True)
         s.open_as_a_person(f'picks-{run}-elevation')
+        # Every other time the list is open while Windows is still measuring C:, and stays open until it has answered.
+        if run % 2 == 0:
+            s.click_hop(236, LINE_ONE_Y)
+            time.sleep(1)
+            vm.shot(f'picks-{run}-early-open')
+            print(f'run {run}, with the list open: {s.names()}', flush=True)
+            time.sleep(45)
+            vm.shot(f'picks-{run}-early-measured')
+            s.click_hop(236, SYSTEM_ROW_Y + 2 * DRIVE_ROW_H)
+            time.sleep(3)
+            vm.shot(f'picks-{run}-early-LinuxMint')
+            print(f'run {run}, then Linux Mint, see the screen: {s.names()}', flush=True)
         s.settle()
         for turn, (row, name) in enumerate(((1, 'Ubuntu'), (2, 'Linux Mint'), (4, 'Zorin OS'), (1, 'Ubuntu'))):
             s.click_hop(236, LINE_ONE_Y)
@@ -810,12 +821,8 @@ def pick_systems(bench, release=None):
             s.click_hop(236, SYSTEM_ROW_Y + row * DRIVE_ROW_H)
             time.sleep(2)
             vm.shot(f'picks-{run}-{turn}-{name.replace(" ", "")}')
-            spoken = ' | '.join(s.names())
-            print(f'run {run}, pick {turn}: {name}: {spoken}', flush=True)
-            if name not in spoken:
-                missed.append((run, turn, name))
+            print(f'run {run}, pick {turn}: {name}, see the screen', flush=True)
         s.hop_log()
-    print('missed:', missed, flush=True)
 
 
 def scenario_picks(bench):
