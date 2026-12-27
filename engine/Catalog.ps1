@@ -202,7 +202,7 @@ function Get-FullDiskBoot([string]$Family) {
 # BootConfigs and BootEdits: which copied boot files to change, and how (regex = replacement). The first
 #   edit is the one hop can't do without. See Update-BootConfig.
 # GrubDir: where its menu is, when GRUB should find the installer partition by label and not /.disk/info.
-# GrubPrefix: the folder its GRUB was built to read its menu from, when it looks nowhere else. See Set-GrubPrefix.
+# GrubPrefix: the folder its GRUB was built to read its menu from, when it looks nowhere else, and GrubFile: which file that GRUB is. See Set-GrubPrefix.
 # BootFiles: small text files to add to the installer partition, by path, for BootEdits to point at.
 # OwnEsp: with Strategy 'prepared', LINUXBOOT is marked as an EFI partition, for a system that keeps kernels on its own.
 # EspShell: the ISO's EFI Shell, for a boot loader that can't leave its own partition. See Get-EspShellScript.

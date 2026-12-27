@@ -134,6 +134,7 @@ Other systems differ in steps 2, 3 and 5. The catalog holds what differs (`Live`
 | CachyOS | GRUB, unsigned | Its own built-in config, by a marker file | `archisolabel=HOPINSTALL` |
 | Arch Linux | systemd-boot, unsigned | See below | `archisolabel=HOPINSTALL` |
 | Omarchy 4.0, 4.5.0-rc3 | GRUB, unsigned | Its own built-in config, by a marker file | `archisolabel=HOPLIVE`. See [Omarchy](#omarchy) |
+| Kali 2026.4 | shim and GRUB, unsigned | `grub.cfg` next to GRUB, by label, once hop's copy looks there | A udev rule handed to its initrd. See [Kali](#kali) |
 | NixOS 26.11 | GRUB, unsigned | `grub.cfg` next to GRUB, by label, once hop's copy looks there | A file handed to its initrd. See [NixOS](#nixos) |
 
 Fedora's and Ultramarine's installer, Anaconda, protects the whole disk behind `/run/initramfs/live`,
@@ -286,6 +287,23 @@ touched by NixOS at all. Windows won't delete a partition with that mark the usu
 
 `LINUXBOOT` keeps its label, because the steps say to keep what's in it. That doesn't make it hop's later: once hop's record is gone, a
 `LINUXBOOT` only counts as hop's while it's empty, and before then an installed Linux keeps it. See `Get-HopPartitions`.
+
+## Kali
+
+Its installer ISO is Debian's installer, not a live system. `cdrom-detect` in its initrd mounts its files from discs, then from whole
+disks, then from partitions of USB drives, which it knows by udev's `ID_BUS`. hop's partition is none of those. So GRUB hands the initrd
+a rule, `61-hop.rules`, that gives the partition labelled `HOPINSTALL` a USB drive's properties. Everything else is as from a USB stick.
+Its partitioner knows that installer files can be on the disk being installed to: `30parted` marks that one partition **Installation media**
+and locks it, and offers the rest. Its GRUB only looks in `/EFI/kali`, so `Set-GrubPrefix` changes that in hop's copy, as for NixOS. Here it's
+`grubx64.efi`, which its shim starts, so the catalog has `GrubFile`.
+
+## The installer partition's own boot loader
+
+`\EFI\BOOT\BOOTX64.EFI` is what firmware starts on a disk it has no entry for. Some firmware goes further, and makes an entry for a disk
+that has one. In issue #41 an Acer had `HDD0: ... KINGSTON`, with no file named, for `HOPINSTALL`, and after every restart the installer
+opened again instead of the Linux just installed. hop starts its own copy in `\EFI\hop`, so `Hide-IsoLoader` renames the one on the installer partition
+to `HOPX64.EFI` at the end of `Register-Installer`. **Try another way** puts it back, because that's for firmware that ignores hop's entry. Replacing
+Windows leaves it too: once the disk is erased, it may be the only thing left that starts.
 
 ## Casper and the free space
 

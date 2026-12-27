@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **Kali Linux**, next to Windows, with its full offline installer. It needs Secure Boot off.
+
+### Fixed
+
+- **The installer no longer opens again after Linux is installed** (issue #41). Some PCs, an Acer among them, make a startup entry of their own for any disk with a standard boot loader on it, and put it first. The installer partition had one, so each restart opened the installer instead of the new Linux. hop now renames that file once it has its own copy in place.
+- CachyOS comes from its mirror when its download server can't be reached (issue #41).
+
 ### Changed
 
 - hop's shrink tool can see the eMMC storage of older Atom and Celeron laptops, and shows how far it has got while it shrinks. This comes with the next shrink image, shrink-2: 0.3.8 still uses shrink-1, which was tested end to end.

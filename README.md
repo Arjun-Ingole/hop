@@ -55,7 +55,7 @@ New to this? Read [Your first install](https://arjun-ingole.github.io/hop/guides
 | Pop!_OS | ✓ | | |
 | Arch Linux | ✓ | ✓ | |
 | Omarchy | | ✓ | |
-| CachyOS, NixOS | | | |
+| CachyOS, Kali Linux, NixOS | | | |
 
 Every system can go next to Windows on the disk Windows is on. A blank in **Secure Boot on** means you need to turn Secure Boot off first. Omarchy also needs BitLocker fully off.
 
