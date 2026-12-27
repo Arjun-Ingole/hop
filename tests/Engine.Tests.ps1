@@ -15,7 +15,7 @@ Describe 'Catalog' {
     BeforeAll { $catalog = @(Get-Catalog) }
 
     It 'marks the systems that need Secure Boot off' {
-        @($catalog | Where-Object SecureBootOff).Id | Should -Be @('pop', 'cachyos', 'arch', 'omarchy', 'nixos')
+        @($catalog | Where-Object SecureBootOff).Id | Should -Be @('pop', 'cachyos', 'arch', 'omarchy', 'kali', 'nixos')
     }
     It 'has unique ids' {
         ($catalog.Id | Sort-Object -Unique).Count | Should -Be $catalog.Count
@@ -27,7 +27,7 @@ Describe 'Catalog' {
             $distro.Note | Should -Not -BeNullOrEmpty
             $distro.Color | Should -Match '^#[0-9A-Fa-f]{6}$'
             $distro.Strategy | Should -BeIn @('freespace', 'prepared')
-            $distro.Kind | Should -BeIn @('ubuntu', 'mint', 'pop', 'elementary', 'zorin', 'debian', 'fedora', 'ultramarine', 'cachyos', 'arch', 'omarchy', 'nixos')
+            $distro.Kind | Should -BeIn @('ubuntu', 'mint', 'pop', 'elementary', 'zorin', 'debian', 'fedora', 'ultramarine', 'cachyos', 'arch', 'omarchy', 'nixos', 'kali')
         }
     }
     It 'has a logo file for every system' {
@@ -60,7 +60,7 @@ Describe 'Catalog' {
             $distro.BootConfigs | Should -Not -BeNullOrEmpty
             $label = if ($distro.LiveFiles) { $LiveLabel } else { $InstallerLabel }
             # NixOS's names a file of hop's, and that has the label in it.
-            if ($distro.Live) { ((@($distro.BootEdits.Values)[0], ($distro.BootFiles.Values -join ' ')) -join ' ') | Should -Match "[=/]$label(\s|$)" }
+            if ($distro.Live) { ((@($distro.BootEdits.Values)[0], ($distro.BootFiles.Values -join ' ')) -join ' ') | Should -Match "[=/`"]$label([\s`"]|$)" }
         }
     }
     It 'stops casper making a partition for everything that starts with it, including a chosen ISO' {
@@ -119,6 +119,21 @@ Describe 'Resolve-Download' {
         $download = Resolve-Download (Get-Catalog | Where-Object Id -eq 'debian')
         $download.FileName | Should -Be 'debian-live-13.7.0-amd64-gnome.iso'
         $download.Sha256 | Should -Be ('3' * 64)
+    }
+    It 'picks Kali''s full installer, not the network, live or ARM one' {
+        Mock Get-WebText { "$('1' * 64)  kali-linux-2026.4-installer-arm64.iso`n$('2' * 64)  kali-linux-2026.4-installer-amd64.iso`n$('3' * 64)  kali-linux-2026.4-installer-amd64.iso.torrent`n$('4' * 64)  kali-linux-2026.4-installer-netinst-amd64.iso`n$('5' * 64)  kali-linux-2026.4-live-amd64.iso`n" }
+        $download = Resolve-Download (Get-Catalog | Where-Object Id -eq 'kali')
+        $download.Url | Should -Be 'https://cdimage.kali.org/current/kali-linux-2026.4-installer-amd64.iso'
+        $download.Sha256 | Should -Be ('2' * 64)
+    }
+    It 'gets CachyOS from its mirror when its CDN doesn''t answer' {
+        Mock Write-Log { }
+        Mock Get-WebText { '<a href="261123/">' } -ParameterFilter { $Url -like '*/desktop/' }
+        Mock Get-WebText { throw 'The operation has timed out.' } -ParameterFilter { $Url -like 'https://cdn77*' }
+        Mock Get-WebText { "$('c' * 64)  cachyos-desktop-linux-261123.iso" } -ParameterFilter { $Url -like 'https://mirror.zyner.org/*.sha256' }
+        $download = Resolve-Download (Get-Catalog | Where-Object Id -eq 'cachyos')
+        $download.Url | Should -Be 'https://mirror.zyner.org/cachyos/ISO/desktop/261123/cachyos-desktop-linux-261123.iso'
+        $download.Sha256 | Should -Be ('c' * 64)
     }
     It 'picks the newest final Fedora Workstation for this kind of PC, not a beta' {
         # Through Get-WebText, which tries again when the connection drops.
@@ -1011,7 +1026,7 @@ Describe 'Copy-EspLoader' {
         "$folder\grubx64.efi" | Should -Not -Exist
         $script = (Get-Content "$folder\startup.nsh") -join "`n"
         $script | Should -BeLike '*if exist fs%a:\arch\x86_64\airootfs.sfs then*'
-        $script | Should -BeLike '*\EFI\BOOT\BOOTx64.EFI*'
+        $script | Should -BeLike "*if exist \EFI\BOOT\$HiddenLoader then*\EFI\BOOT\$HiddenLoader*\EFI\BOOT\BOOTx64.EFI*"
     }
 }
 
@@ -1878,7 +1893,7 @@ Describe 'Rolling back a partition over old data' {
 Describe 'Your own copy of a system hop knows' {
     It 'starts <file> as <id>' -ForEach @(
         @{ file = 'omarchy-4.0.6.iso'; id = 'omarchy' }, @{ file = 'archlinux-2026.10.01-x86_64.iso'; id = 'arch' }, @{ file = 'cachyos-desktop-linux-260809.iso'; id = 'cachyos' },
-        @{ file = 'Fedora-Workstation-Live-44.iso'; id = 'fedora' }, @{ file = 'Fedora-KDE-Desktop-Live-45-1.4.x86_64.iso'; id = 'fedora-kde' }, @{ file = 'nixos-graphical-26.11.3468.a70507a5bf7d-x86_64-linux.iso'; id = 'nixos' }, @{ file = 'debian-live-13.7.0-amd64-gnome.iso'; id = 'debian' }
+        @{ file = 'Fedora-Workstation-Live-44.iso'; id = 'fedora' }, @{ file = 'Fedora-KDE-Desktop-Live-45-1.4.x86_64.iso'; id = 'fedora-kde' }, @{ file = 'nixos-graphical-26.11.3468.a70507a5bf7d-x86_64-linux.iso'; id = 'nixos' }, @{ file = 'debian-live-13.7.0-amd64-gnome.iso'; id = 'debian' }, @{ file = 'kali-linux-2026.4-installer-amd64.iso'; id = 'kali' }
     ) { (Get-Distro 'custom' "D:\isos\$file").Id | Should -Be $id }
     It 'gives someone''s own <file> the route its installer needs' -ForEach @(
         @{ file = 'linuxmint-22.3-cinnamon-64bit.iso'; id = 'mint-cinnamon' }, @{ file = 'linuxmint-22.3-xfce-64bit.iso'; id = 'mint-xfce' },
@@ -2615,7 +2630,7 @@ Describe 'Systems whose installer can''t use free space on its own disk' {
         $engine = New-Object Hop.Engine
         try {
             (@($engine.GetCatalog() | Where-Object Refused | ForEach-Object { $_.Id } | Sort-Object) -join ',') | Should -Be (@(@($ubiquity | Where-Object { $_ -notin $UbiquityProven }) + @('cachyos', 'debian', 'lubuntu', 'ubuntu-unity' | Where-Object { $_ -notin $CalamaresProven }) | Sort-Object) -join ',')
-            @($engine.GetCatalog() | Where-Object WindowsDiskOnly | ForEach-Object { $_.Id } | Sort-Object) | Should -Be @(@('cachyos', 'debian', 'fedora-kde', 'nixos') + $UbiquityProven | Sort-Object)
+            @($engine.GetCatalog() | Where-Object WindowsDiskOnly | ForEach-Object { $_.Id } | Sort-Object) | Should -Be @(@('cachyos', 'debian', 'fedora-kde', 'kali', 'nixos') + $UbiquityProven | Sort-Object)
         } finally { $engine.Dispose() }
     }
 }
@@ -3215,6 +3230,13 @@ Describe 'Someone''s own ISO, known by what''s on it' {
         Add-IsoFile 'EFI\BOOT\grub.cfg' 'linux /images/pxeboot/vmlinuz root=live:LABEL=Fedora-WS-Live-44-1-1 rd.live.image quiet'
         Find-IsoDistroId $root | Should -Be 'fedora'
     }
+    It 'knows Kali''s installer, and not its network or live one' {
+        Add-IsoFile 'install.amd/gtk/initrd.gz'
+        Add-IsoFile '.disk/info' 'Kali GNU/Linux 2026.4rc1 "Kali-last-snapshot" - Official amd64 BD Binary-1 with firmware 20261209-16:25'
+        Find-IsoDistroId $root | Should -Be 'kali'
+        Add-IsoFile '.disk/info' 'Kali GNU/Linux 2026.4rc1 "Kali-last-snapshot" - Official amd64 NETINST with firmware 20261209-16:25'
+        Find-IsoDistroId $root | Should -BeNullOrEmpty
+    }
     It 'knows Fedora KDE from Fedora Workstation' {
         Add-IsoFile 'LiveOS\squashfs.img'
         Add-IsoFile 'EFI\BOOT\grub.cfg' 'linux /images/pxeboot/vmlinuz root=live:CDLABEL=Fedora-KDE-Live-45 rd.live.image quiet'
@@ -3394,4 +3416,64 @@ Describe 'NixOS''s live system' {
         [IO.File]::WriteAllBytes("$root/EFI/BOOT/BOOTX64.EFI", (New-Loader '/boot/grub'))
         { Copy-EspLoader $nixos "$root/EFI/BOOT" "$root/esp/EFI/hop" } | Should -Throw '*boot loader isn''t one hop knows*'
     }
+}
+
+Describe 'Kali''s installer' {
+    BeforeAll {
+        $kali = Get-Catalog | Where-Object Id -eq 'kali'
+        $menu = "menuentry --hotkey=g 'Graphical install' {`n    linux    /install.amd/vmlinuz net.ifnames=0 --- quiet `n    initrd   /install.amd/gtk/initrd.gz`n}`nmenuentry 'Install' {`n    initrd   /install.amd/initrd.gz`n}`n"
+    }
+    BeforeEach {
+        $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path "$root/EFI/BOOT", "$root/boot/grub" -Force | Out-Null
+        [IO.File]::WriteAllText("$root/boot/grub/grub.cfg", $menu)
+        [IO.File]::WriteAllText("$root/EFI/BOOT/BOOTX64.EFI", 'shim')
+        [IO.File]::WriteAllText("$root/EFI/BOOT/grubx64.efi", "MZ`0/EFI/kali`0`0`0")
+    }
+    It 'hands every initrd a rule that names hop''s partition, however often it runs' {
+        Update-BootConfig $kali $root
+        Update-BootConfig $kali $root
+        $text = [IO.File]::ReadAllText("$root/boot/grub/grub.cfg")
+        [regex]::Matches($text, 'newc:usr/lib/udev/rules\.d/61-hop\.rules:/boot/grub/hop\.rules').Count | Should -Be 2
+        $text | Should -BeLike '*/install.amd/gtk/initrd.gz newc:*'
+        [IO.File]::ReadAllText("$root/boot/grub/hop.rules") | Should -BeExactly "ENV{ID_FS_LABEL}==`"$InstallerLabel`", ENV{ID_BUS}=`"usb`", ENV{ID_TYPE}=`"disk`"`n"
+    }
+    It 'points the GRUB its shim starts at \EFI\hop, and leaves shim alone' {
+        Test-BootConfigKnown $kali $root | Should -BeTrue
+        Copy-EspLoader $kali "$root/EFI/BOOT" "$root/esp"
+        [IO.File]::ReadAllText("$root/esp/BOOTX64.EFI") | Should -BeExactly 'shim'
+        [IO.File]::ReadAllText("$root/esp/grubx64.efi") | Should -BeExactly "MZ`0/EFI/hop`0`0`0`0"
+        [IO.File]::ReadAllText("$root/esp/grub.cfg") | Should -BeLike '*prefix=($root)/boot/grub*'
+    }
+}
+
+# Issue #41: firmware that starts a disk by the first fallback loader it finds opened the installer again after every restart.
+Describe 'The installer''s own loader' {
+    BeforeEach {
+        $source = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $source -Force | Out-Null
+        [IO.File]::WriteAllText("$source/BOOTX64.EFI", 'shim')
+        [IO.File]::WriteAllText("$source/grubx64.efi", 'grub')
+        $ubuntu = Get-Catalog | Where-Object Id -eq 'ubuntu'
+    }
+    It 'is out of the firmware''s sight, still found by hop, and comes back when it''s wanted' {
+        Hide-IsoLoader $source
+        "$source/BOOTX64.EFI" | Should -Not -Exist
+        Split-Path (Get-IsoLoader $source) -Leaf | Should -Be $HiddenLoader
+        Hide-IsoLoader $source
+        [IO.File]::ReadAllText((Get-IsoLoader $source)) | Should -BeExactly 'shim'
+        Show-IsoLoader $source
+        Show-IsoLoader $source
+        Split-Path (Get-IsoLoader $source) -Leaf | Should -Be 'BOOTX64.EFI'
+        @(Get-ChildItem $source).Count | Should -Be 2
+    }
+    It 'gives the EFI partition the same files either way, so trying again works' {
+        Copy-EspLoader $ubuntu $source "$source/a"
+        Hide-IsoLoader $source
+        Copy-EspLoader $ubuntu $source "$source/b"
+        @(Get-ChildItem "$source/b").Name | Sort-Object | Should -Be (@(Get-ChildItem "$source/a").Name | Sort-Object)
+        [IO.File]::ReadAllText("$source/b/BOOTX64.EFI") | Should -BeExactly 'shim'
+        "$source/b/$HiddenLoader" | Should -Not -Exist
+    }
+    It 'says when neither is there' { Get-IsoLoader (Join-Path $source 'nothing') | Should -BeNullOrEmpty }
 }

@@ -59,7 +59,7 @@ function Get-UnknownIsoReason([string]$Root) {
     if (Test-Path -LiteralPath (Join-Path $Root 'nix-store.squashfs')) {
         return 'This looks like NixOS''s minimal ISO, which starts at a text console. hop needs the graphical one. Nothing has been changed. Pick NixOS from the list, and hop downloads the right one.'
     }
-    'This ISO is not an Ubuntu-style live system. hop can use your own ISO of an Ubuntu-based system, or of Omarchy, Arch, CachyOS, Fedora Workstation or KDE, Ultramarine, Debian or NixOS. Otherwise pick the system from the list.'
+    'This ISO is not an Ubuntu-style live system. hop can use your own ISO of an Ubuntu-based system, or of Omarchy, Arch, CachyOS, Fedora Workstation or KDE, Ultramarine, Debian, Kali Linux or NixOS. Otherwise pick the system from the list.'
 }
 
 function Read-Iso([string]$Path, $Distro, $Hold = $null) {
@@ -165,6 +165,8 @@ function Find-IsoDistroId([string]$Root, [string]$VolumeLabel = '') {
             '^Ubuntu[- ]Studio\b' { 'ubuntustudio'; break }
             # Ubuntu itself, and not a flavour this list doesn't know, such as Kubuntu, which says Kubuntu.
             '^Ubuntu \d' { 'ubuntu'; break }
+            # Its network and live ISOs say this too, and start or install differently.
+            '^Kali GNU/Linux\b' { if ($info -notmatch 'NETINST' -and (Test-Path -LiteralPath (Join-Path $Root 'install.amd\gtk\initrd.gz'))) { 'kali' }; break }
             '^Debian\b' { if (Test-Path -LiteralPath (Join-Path $Root 'live\filesystem.squashfs')) { 'debian' }; break }
         }
         # Every Mint edition says Linux Mint. Its desktop's own packages say which.

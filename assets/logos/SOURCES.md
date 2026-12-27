@@ -22,5 +22,6 @@ The files come from Wikimedia Commons; the PNGs are rendered from the SVGs at 12
 | ultramarine | Ultramarine-Linux-Logo.svg | Public domain |
 | cachyos | CachyOS Logo.svg | GPL |
 | arch | Arch Linux "Crystal" icon.svg | GPL |
+| kali | Kali-dragon-icon.svg | CC BY-SA 4.0 |
 | nixos | Official NixOS logo, from the NixOS branding (Devicon's NixOS paths) | CC BY 4.0 |
 | omarchy | `logo.svg` and `icon.png` from Omarchy's own repository, not Commons | MIT |
