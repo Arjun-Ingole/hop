@@ -1,8 +1,10 @@
 using System;
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -36,7 +38,15 @@ namespace Hop
         const int ReadBufferBytes = 256 * 1024;
         const int RequestTimeoutMs = 30000;
         const int ReadWriteTimeoutMs = 30000;
-        const int MaxChunkAttempts = 4;
+        const int MaxFinalAnswers = 4;
+        const int QuietMs = 15000;
+        const int SaveEveryMs = 10000;
+
+        /// <summary>How long nothing at all may arrive before the download stops. Long enough for a router to restart.</summary>
+        public static int PatienceMs = 240000;
+
+        /// <summary>What last went wrong, for hop's log.</summary>
+        public static volatile string LastProblem;
 
         static readonly object cancelLock = new object();
         static CancellationTokenSource activeCancel;
@@ -154,12 +164,14 @@ namespace Hop
         }
 
         /// <summary>
-        /// Downloads a file over multiple parallel HTTPS range connections.
-        /// Returns true on complete success, false if the server does not support parallel ranges
-        /// (so the caller should fall back to curl.exe). Throws OperationCanceledException on cancel.
+        /// Downloads a file over multiple parallel HTTPS range connections. A connection that drops carries on from the byte it
+        /// got to, for as long as anything at all still arrives now and then.
+        /// Returns true on complete success, false if this way doesn't work here (so the caller should fall back to curl.exe).
+        /// Throws OperationCanceledException on cancel, and DownloadInterruptedException with everything received kept.
         /// </summary>
         public static bool Download(string url, string partPath, long totalSize, string displayName, Hashtable sync, int connections = DefaultConnections)
         {
+            LastProblem = null;
             if (totalSize < MinParallelBytes) return false;
             EnsureHttps(new Uri(url));
 
@@ -168,21 +180,12 @@ namespace Hop
             ServicePointManager.Expect100Continue = false;
 
             string statePath = partPath + ".chunks";
-            int chunkBytes = ChooseChunkBytes(totalSize, connections);
-            int chunkCount = (int)((totalSize + chunkBytes - 1) / chunkBytes);
-            bool[] completed = new bool[chunkCount];
-            long alreadyDone = 0;
-
-            bool partExists = File.Exists(partPath);
-            if (partExists)
+            ChunkMap map;
+            if (File.Exists(partPath))
             {
                 // A partial file without our chunk map belongs to curl's sequential resume; don't overwrite it.
-                if (!File.Exists(statePath) || !LoadChunkMap(statePath, totalSize, chunkBytes, completed))
-                    return false;
-                if (new FileInfo(partPath).Length != totalSize)
-                    return false;
-                for (int i = 0; i < chunkCount; i++)
-                    if (completed[i]) alreadyDone += ChunkLength(i, chunkBytes, totalSize);
+                map = ChunkMap.Load(statePath, totalSize);
+                if (map == null || new FileInfo(partPath).Length != totalSize) return false;
             }
             else
             {
@@ -190,12 +193,13 @@ namespace Hop
                 // Pre-allocate the target size once (non-sparse on NTFS) so parallel writes don't race on EOF.
                 using (var create = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
                     create.SetLength(totalSize);
-                SaveChunkMap(statePath, totalSize, chunkBytes, completed);
+                map = new ChunkMap(totalSize, ChooseChunkBytes(totalSize, connections));
+                map.Save(statePath);
             }
 
             var queue = new ConcurrentQueue<int>();
-            for (int i = 0; i < chunkCount; i++)
-                if (!completed[i]) queue.Enqueue(i);
+            for (int i = 0; i < map.Count; i++)
+                if (!map.IsComplete(i)) queue.Enqueue(i);
 
             if (queue.IsEmpty)
             {
@@ -207,30 +211,48 @@ namespace Hop
             lock (cancelLock) activeCancel = cts;
             if (sync != null) sync["DownloadCancel"] = cts;
 
-            long bytesDone = alreadyDone;
+            long bytesDone = map.BytesDone();
             int unsupportedRange = 0;
             Exception fatal = null;
-            object mapLock = new object();
-            long lastSavedChunks = 0;
-            long completedChunks = 0;
+            object saveLock = new object();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            long lastByteAt = 0;
 
             Action updateProgress = () =>
             {
                 if (sync == null) return;
-                long done = Interlocked.Read(ref bytesDone);
-                if (done > totalSize) done = totalSize;
+                long done = Math.Min(totalSize, Interlocked.Read(ref bytesDone));
+                bool quiet = clock.ElapsedMilliseconds - Interlocked.Read(ref lastByteAt) > QuietMs;
                 sync["Bytes"] = done;
                 sync["TotalBytes"] = totalSize;
                 sync["Percent"] = (int)Math.Min(100, 100.0 * done / totalSize);
-                sync["Status"] = totalSize < (1L << 30)
-                    ? string.Format("Downloading {0}... {1:N0} of {2:N0} MB", displayName, done / (1024.0 * 1024.0), totalSize / (1024.0 * 1024.0))
-                    : string.Format("Downloading {0}... {1:N1} of {2:N1} GB", displayName, done / (1024.0 * 1024.0 * 1024.0), totalSize / (1024.0 * 1024.0 * 1024.0));
+                string far = totalSize < (1L << 30)
+                    ? string.Format("{0:N0} of {1:N0} MB", done / (1024.0 * 1024.0), totalSize / (1024.0 * 1024.0))
+                    : string.Format("{0:N1} of {1:N1} GB", done / (1024.0 * 1024.0 * 1024.0), totalSize / (1024.0 * 1024.0 * 1024.0));
+                sync["Status"] = quiet
+                    ? string.Format("Waiting for the internet connection... {0} so far", far)
+                    : string.Format("Downloading {0}... {1}", displayName, far);
+            };
+
+            // What's on the disk is flushed before the list says it's there, so a PC that loses power doesn't trust what it never wrote.
+            Action save = () =>
+            {
+                if (!Monitor.TryEnter(saveLock)) return;
+                try
+                {
+                    string text = map.ToText();
+                    using (var file = new FileStream(partPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) file.Flush(true);
+                    ChunkMap.Write(statePath, text);
+                }
+                catch { }
+                finally { Monitor.Exit(saveLock); }
             };
 
             try
             {
                 updateProgress();
-                using (var timer = new Timer(_ => updateProgress(), null, 200, 200))
+                using (new Timer(_ => updateProgress(), null, 200, 200))
+                using (new Timer(_ => save(), null, SaveEveryMs, SaveEveryMs))
                 {
                     int workerCount = Math.Min(connections, Math.Max(1, queue.Count));
                     int alive = workerCount;
@@ -238,101 +260,81 @@ namespace Hop
                     Action work = () =>
                     {
                         var buffer = new byte[ReadBufferBytes];
-                        using (var fs = new FileStream(partPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, ReadBufferBytes))
+                        // No buffer of its own: what the map counts has to have left this process.
+                        using (var fs = new FileStream(partPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, 1))
                         {
                             while (!cts.IsCancellationRequested && queue.TryDequeue(out int idx))
                             {
-                                long start = (long)idx * chunkBytes;
-                                long len = ChunkLength(idx, chunkBytes, totalSize);
-                                long end = start + len - 1;
-                                bool ok = false;
-
-                                for (int attempt = 1; attempt <= MaxChunkAttempts && !cts.IsCancellationRequested; attempt++)
+                                long start = map.Start(idx);
+                                long len = map.Length(idx);
+                                int failures = 0;
+                                while (map.Done(idx) < len)
                                 {
-                                    long chunkWritten = 0;
+                                    if (cts.IsCancellationRequested) return;
+                                    long before = map.Done(idx);
+                                    Exception problem;
                                     try
                                     {
-                                        using (var resp = SendHttps(url, "GET", start, end, cts.Token, out HttpWebRequest sent))
+                                        using (var resp = SendHttps(url, "GET", start + before, start + len - 1, cts.Token, out HttpWebRequest sent))
                                         // So that Cancel doesn't wait for a server that has gone quiet.
                                         using (cts.Token.Register(() => { try { sent.Abort(); } catch { } }))
                                         {
-                                            if (resp.StatusCode != HttpStatusCode.PartialContent)
+                                            if (!IsPartFrom(resp, start + before))
                                             {
+                                                // Closing it would read the whole file first.
+                                                sent.Abort();
+                                                // Parts have come from here already, so this is the server having a bad moment.
+                                                if (Interlocked.Read(ref bytesDone) > 0) throw new IOException("The server sent something else than was asked for.");
                                                 Interlocked.Exchange(ref unsupportedRange, 1);
                                                 cts.Cancel();
                                                 return;
                                             }
-                                            fs.Seek(start, SeekOrigin.Begin);
+                                            fs.Seek(start + before, SeekOrigin.Begin);
                                             using (var net = resp.GetResponseStream())
                                             {
-                                                while (chunkWritten < len)
+                                                while (map.Done(idx) < len)
                                                 {
                                                     cts.Token.ThrowIfCancellationRequested();
-                                                    int want = (int)Math.Min(buffer.Length, len - chunkWritten);
-                                                    int read = net.Read(buffer, 0, want);
+                                                    int read = net.Read(buffer, 0, (int)Math.Min(buffer.Length, len - map.Done(idx)));
                                                     if (read == 0) break;
-                                                    fs.Write(buffer, 0, read);
-                                                    chunkWritten += read;
+                                                    try { fs.Write(buffer, 0, read); }
+                                                    catch (Exception ex) { throw new DiskWriteException(ex); }
+                                                    map.Add(idx, read);
                                                     Interlocked.Add(ref bytesDone, read);
+                                                    Interlocked.Exchange(ref lastByteAt, clock.ElapsedMilliseconds);
                                                 }
                                             }
                                         }
-                                        if (chunkWritten == len)
-                                        {
-                                            ok = true;
-                                            break;
-                                        }
-                                        // Short read: roll back progress for this chunk and retry.
-                                        Interlocked.Add(ref bytesDone, -chunkWritten);
+                                        if (map.Done(idx) >= len) break;
+                                        problem = new IOException("The connection closed early.");
                                     }
-                                    catch (OperationCanceledException)
-                                    {
-                                        Interlocked.Add(ref bytesDone, -chunkWritten);
-                                        throw;
-                                    }
+                                    catch (OperationCanceledException) { throw; }
                                     catch (Exception ex)
                                     {
-                                        Interlocked.Add(ref bytesDone, -chunkWritten);
                                         if (cts.IsCancellationRequested) return;
-                                        // The server objects to this many at once. The others carry on, and take this part later.
-                                        if (IsRefusal(ex) && LeaveIfOthers(ref alive))
-                                        {
-                                            queue.Enqueue(idx);
-                                            return;
-                                        }
-                                        if (attempt >= MaxChunkAttempts)
-                                        {
-                                            Interlocked.CompareExchange(ref fatal, ex, null);
-                                            cts.Cancel();
-                                            return;
-                                        }
-                                        Thread.Sleep(Math.Min(4000, attempt * 1000));
+                                        problem = ex;
                                     }
-                                }
 
-                                if (!ok)
-                                {
-                                    if (!cts.IsCancellationRequested)
+                                    LastProblem = problem.Message;
+                                    failures = map.Done(idx) > before ? 1 : failures + 1;
+                                    // The server objects to this many at once. The others carry on, and take this part later, from where it got to.
+                                    if (IsRefusal(problem) && LeaveIfOthers(ref alive))
                                     {
-                                        Interlocked.CompareExchange(ref fatal, new IOException($"Incomplete chunk {idx}."), null);
+                                        queue.Enqueue(idx);
+                                        return;
+                                    }
+                                    long quietFor = clock.ElapsedMilliseconds - Interlocked.Read(ref lastByteAt);
+                                    // Nothing has ever come this way: curl gets its turn soon. Otherwise a router gets the time to restart.
+                                    int patience = Interlocked.Read(ref bytesDone) > 0 ? PatienceMs : PatienceMs / 4;
+                                    if (problem is DiskWriteException || quietFor >= patience || (IsFinal(problem) && failures >= MaxFinalAnswers))
+                                    {
+                                        Interlocked.CompareExchange(ref fatal, problem, null);
                                         cts.Cancel();
+                                        return;
                                     }
-                                    return;
-                                }
-
-                                long nowDone;
-                                lock (mapLock)
-                                {
-                                    completed[idx] = true;
-                                    nowDone = ++completedChunks;
-                                    if (nowDone - lastSavedChunks >= 4)
-                                    {
-                                        SaveChunkMap(statePath, totalSize, chunkBytes, completed);
-                                        lastSavedChunks = nowDone;
-                                    }
+                                    cts.Token.WaitHandle.WaitOne(Math.Min(5000, failures * 1000));
                                 }
                             }
-                            fs.Flush(false);
                         }
                     };
                     for (int w = 0; w < workerCount; w++)
@@ -344,44 +346,11 @@ namespace Hop
                     while (!queue.IsEmpty && !cts.IsCancellationRequested) { Volatile.Write(ref alive, 1); work(); }
                 }
 
-                if (Volatile.Read(ref unsupportedRange) != 0)
-                {
-                    TryDelete(statePath);
-                    TryDelete(partPath);
-                    return false;
-                }
-
-                if (fatal != null) return GiveUp(partPath, statePath, totalSize, chunkBytes, completed, fatal);
-
-                if (cts.IsCancellationRequested)
-                {
-                    lock (mapLock) SaveChunkMap(statePath, totalSize, chunkBytes, completed);
-                    throw new OperationCanceledException();
-                }
-
-                for (int i = 0; i < chunkCount; i++)
-                {
-                    if (!completed[i]) return GiveUp(partPath, statePath, totalSize, chunkBytes, completed, new IOException("part of the file is missing."));
-                }
-
-                updateProgress();
-                TryDelete(statePath);
-                return true;
+                return Finish(partPath, statePath, map, unsupportedRange != 0, cts.IsCancellationRequested, fatal, null, saveLock, updateProgress);
             }
             catch (AggregateException ex)
             {
-                if (Volatile.Read(ref unsupportedRange) != 0)
-                {
-                    TryDelete(statePath);
-                    TryDelete(partPath);
-                    return false;
-                }
-                if (cts.IsCancellationRequested && fatal == null)
-                {
-                    lock (mapLock) SaveChunkMap(statePath, totalSize, chunkBytes, completed);
-                    throw new OperationCanceledException("Download cancelled.", ex);
-                }
-                return GiveUp(partPath, statePath, totalSize, chunkBytes, completed, fatal ?? ex.GetBaseException());
+                return Finish(partPath, statePath, map, unsupportedRange != 0, cts.IsCancellationRequested, fatal, ex, saveLock, updateProgress);
             }
             finally
             {
@@ -392,19 +361,63 @@ namespace Hop
         }
 
         /// <summary>
-        /// With nothing downloaded yet, this way doesn't work here, so curl gets a clean start. With gigabytes on the disk, the
-        /// connection dropped: they stay, with the list of what's there, and the next try carries on from them.
+        /// With nothing downloaded yet, this way doesn't work here, so curl gets a clean start. With anything on the disk, it stays,
+        /// with the list of what's there, and the next try carries on from it.
         /// </summary>
-        static bool GiveUp(string partPath, string statePath, long totalSize, int chunkBytes, bool[] completed, Exception why)
+        static bool Finish(string partPath, string statePath, ChunkMap map, bool unsupported, bool cancelled, Exception fatal, AggregateException thrown, object saveLock, Action updateProgress)
         {
-            if (Array.IndexOf(completed, true) < 0)
+            // A save that a timer started may still be running, and would put the list back after it's deleted.
+            lock (saveLock)
             {
-                TryDelete(statePath);
-                TryDelete(partPath);
-                return false;
+                if (unsupported)
+                {
+                    TryDelete(statePath);
+                    TryDelete(partPath);
+                    return false;
+                }
+                if (fatal == null && thrown == null && !cancelled && map.AllComplete())
+                {
+                    updateProgress();
+                    TryDelete(statePath);
+                    return true;
+                }
+                if (cancelled && fatal == null)
+                {
+                    map.Save(statePath);
+                    throw new OperationCanceledException("Download cancelled.", thrown);
+                }
+                Exception why = fatal ?? thrown?.GetBaseException() ?? new IOException("part of the file is missing.");
+                LastProblem = why.Message;
+                if (map.BytesDone() == 0 && !(why is DiskWriteException))
+                {
+                    TryDelete(statePath);
+                    TryDelete(partPath);
+                    return false;
+                }
+                map.Save(statePath);
+                throw new DownloadInterruptedException(why is DiskWriteException
+                    ? "The download couldn't be saved: " + why.Message + " Check the drive has free space and click Install again. It carries on from where it was."
+                    : "The download stopped: " + why.Message + " Check the internet connection and click Install again. It carries on from where it was.", why);
             }
-            SaveChunkMap(statePath, totalSize, chunkBytes, completed);
-            throw new DownloadInterruptedException("The download stopped: " + why.Message + " Check the internet connection and click Install again. It carries on from where it was.", why);
+        }
+
+        /// <summary>The drive, not the internet, is what failed. Trying again over the network wouldn't help.</summary>
+        sealed class DiskWriteException : IOException
+        {
+            public DiskWriteException(Exception inner) : base(inner.Message, inner) { }
+        }
+
+        /// <summary>Whether this is the part that was asked for, and not the whole file or a page about something else.</summary>
+        static bool IsPartFrom(HttpWebResponse resp, long from) =>
+            resp.StatusCode == HttpStatusCode.PartialContent &&
+            (resp.Headers["Content-Range"] ?? "").Replace(" ", "").StartsWith("bytes" + from + "-", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>An answer that asking again won't change, such as "not found". "Too busy" and "too many at once" do pass.</summary>
+        static bool IsFinal(Exception e)
+        {
+            if (!IsRefusal(e)) return false;
+            int code = (int)((HttpWebResponse)((WebException)e).Response).StatusCode;
+            return code < 500 && code != 408 && code != 429;
         }
 
         static bool IsRefusal(Exception e) => e is WebException web && web.Response is HttpWebResponse answer && (int)answer.StatusCode >= 400;
@@ -428,36 +441,90 @@ namespace Hop
             return (int)mib;
         }
 
-        static long ChunkLength(int idx, int chunkBytes, long totalSize)
+        /// <summary>How far each part of the file has got. Kept next to the download, so another try, or another day, carries on from it.</summary>
+        sealed class ChunkMap
         {
-            long start = (long)idx * chunkBytes;
-            return Math.Min(chunkBytes, totalSize - start);
-        }
+            readonly long total;
+            readonly int chunkBytes;
+            readonly long[] done;
 
-        static void SaveChunkMap(string path, long totalSize, int chunkBytes, bool[] completed)
-        {
-            try
+            public ChunkMap(long totalSize, int chunk)
             {
-                var chars = new char[completed.Length];
-                for (int i = 0; i < completed.Length; i++) chars[i] = completed[i] ? '1' : '0';
-                File.WriteAllText(path, $"{totalSize}|{chunkBytes}|{new string(chars)}");
+                total = totalSize;
+                chunkBytes = chunk;
+                done = new long[(int)((totalSize + chunk - 1) / chunk)];
             }
-            catch { }
-        }
 
-        static bool LoadChunkMap(string path, long expectedTotal, int expectedChunk, bool[] completed)
-        {
-            try
+            public int Count => done.Length;
+            public long Start(int i) => (long)i * chunkBytes;
+            public long Length(int i) => Math.Min(chunkBytes, total - Start(i));
+            public long Done(int i) => Interlocked.Read(ref done[i]);
+            public void Add(int i, long bytes) => Interlocked.Add(ref done[i], bytes);
+            public bool IsComplete(int i) => Done(i) >= Length(i);
+
+            public bool AllComplete()
             {
-                string[] parts = File.ReadAllText(path).Trim().Split('|');
-                if (parts.Length != 3) return false;
-                if (!long.TryParse(parts[0], out long total) || total != expectedTotal) return false;
-                if (!int.TryParse(parts[1], out int chunk) || chunk != expectedChunk) return false;
-                if (parts[2].Length != completed.Length) return false;
-                for (int i = 0; i < completed.Length; i++) completed[i] = parts[2][i] == '1';
+                for (int i = 0; i < done.Length; i++) if (!IsComplete(i)) return false;
                 return true;
             }
-            catch { return false; }
+
+            public long BytesDone()
+            {
+                long sum = 0;
+                for (int i = 0; i < done.Length; i++) sum += Done(i);
+                return sum;
+            }
+
+            public string ToText()
+            {
+                var parts = new string[done.Length];
+                for (int i = 0; i < done.Length; i++) parts[i] = Done(i).ToString(CultureInfo.InvariantCulture);
+                return total.ToString(CultureInfo.InvariantCulture) + "|" + chunkBytes.ToString(CultureInfo.InvariantCulture) + "|" + string.Join(",", parts);
+            }
+
+            public void Save(string path)
+            {
+                try { Write(path, ToText()); } catch { }
+            }
+
+            /// <summary>Written beside it first: a list cut off halfway would cost everything downloaded.</summary>
+            public static void Write(string path, string text)
+            {
+                string temp = path + ".new";
+                using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write))
+                {
+                    byte[] bytes = Encoding.ASCII.GetBytes(text);
+                    file.Write(bytes, 0, bytes.Length);
+                    file.Flush(true);
+                }
+                if (File.Exists(path)) File.Replace(temp, path, null);
+                else File.Move(temp, path);
+            }
+
+            /// <summary>Null when it isn't about this file, or can't be read.</summary>
+            public static ChunkMap Load(string path, long expectedTotal)
+            {
+                try
+                {
+                    string[] parts = File.ReadAllText(path).Trim().Split('|');
+                    if (parts.Length != 3 || !long.TryParse(parts[0], out long total) || total != expectedTotal) return null;
+                    if (!int.TryParse(parts[1], out int chunk) || chunk < (1 << 20) || chunk > MaxChunkBytes) return null;
+                    var map = new ChunkMap(total, chunk);
+                    // hop 0.3.9 wrote a 1 or a 0 for each part: all there, or not.
+                    bool old = parts[2].IndexOf(',') < 0 && parts[2].Length == map.Count && parts[2].Trim('0', '1').Length == 0;
+                    string[] each = old ? null : parts[2].Split(',');
+                    if (!old && each.Length != map.Count) return null;
+                    for (int i = 0; i < map.Count; i++)
+                    {
+                        long got = 0;
+                        if (old) got = parts[2][i] == '1' ? map.Length(i) : 0;
+                        else if (!long.TryParse(each[i], out got) || got < 0 || got > map.Length(i)) return null;
+                        map.done[i] = got;
+                    }
+                    return map;
+                }
+                catch { return null; }
+            }
         }
 
         static void TryDelete(string path)

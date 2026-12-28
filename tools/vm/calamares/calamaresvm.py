@@ -46,7 +46,8 @@ FULL_NAME = 'hop'
 PASSWORD = 'Hopvm-Test-2026'
 # Added after hop's own edits, for this test only: a root shell on the serial port, to read logs with.
 TEST_ARGS = 'systemd.debug_shell=ttyS0'
-NAMES = {'debian': 'Debian', 'cachyos': 'CachyOS', 'nixos': 'NixOS', 'fedora-kde': 'Fedora KDE', 'kali': 'Kali Linux'}
+NAMES = {'debian': 'Debian', 'cachyos': 'CachyOS', 'nixos': 'NixOS', 'fedora-kde': 'Fedora KDE', 'kali': 'Kali Linux',
+         'mint-cinnamon': 'Linux Mint', 'mint-mate': 'Linux Mint', 'mint-xfce': 'Linux Mint'}
 # Windows' numbers: Setup makes the first four, and hop's installer partition takes the next free one.
 NUMBERS = {'MSR': 2, 'C:': 3, 'Recovery': 4, 'HOPINSTALL': 5}
 # With Strategy 'prepared', hop makes Linux's two before its own. They're Linux's to change.
@@ -54,7 +55,7 @@ PREPARED = {'boot': 5, 'root': 6, 'HOPINSTALL': 7}
 
 
 def is_prepared(distro):
-    if distro != 'nixos':
+    if distro != 'nixos' and not distro.startswith('mint'):
         return False
     NUMBERS['HOPINSTALL'] = PREPARED['HOPINSTALL']
     return True
@@ -259,7 +260,8 @@ def prepare(args):
                 if not lines:
                     continue
                 note(f'hop\'s menu, {os.path.relpath(path, installer)}: {lines[0]}')
-                text = re.sub(r'(?m)^(\s*linux\s.*)$', lambda m: m.group(1) + ' ' + test_args(args.distro), text)
+                # Before a --, where Mint's menu ends: what's after it isn't for the live system.
+                text = re.sub(r'(?m)^(\s*linux\s.*?)( --)?$', lambda m: m.group(1) + ' ' + test_args(args.distro) + (m.group(2) or ''), text)
                 with open(path, 'w', encoding='latin-1') as f:
                     f.write(text)
         with open(os.path.join(esp, 'EFI/hop/grub.cfg')) as f:

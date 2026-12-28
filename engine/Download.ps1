@@ -5,6 +5,10 @@ $OmarchyTried = @('4.0.*', '4.5.0-rc3', '4.5.0')
 # The newest of those, which omarchy.org keeps, for when it offers one hop hasn't tried yet.
 $OmarchyKnown = @{ Version = '4.5.0'; Url = 'https://iso.omarchy.org/omarchy-4.5.0-x86.iso'; Sha256 = '5d6288bc57f96f6231719830457582c846a2291985201c36a9a7d1216978b00f' }
 
+# Linux Mint 27 replaced its installer with one that leaves out the drive it was started from, which is where Windows is.
+# These are the versions with the installer hop's steps are for.
+$MintTried = '27'
+
 function Get-WebText([string]$Url, [int]$Seconds = 60, [int]$Attempts = 3) {
     for ($attempt = 1; ; $attempt++) {
         try {
@@ -72,6 +76,7 @@ function Resolve-Download($Distro) {
             $base = 'https://mirrors.edge.kernel.org/linuxmint/stable/'
             $versions = [regex]::Matches((Get-WebText $base), 'href="(\d+(?:\.\d+)?)/"') |
                 ForEach-Object { $_.Groups[1].Value } |
+                Where-Object { $_ -like $MintTried } |
                 Sort-Object { ConvertTo-Version $_ } -Descending
             foreach ($v in $versions) {
                 try { $sums = Get-WebText "$base$v/sha256sum.txt" } catch { continue }
@@ -343,6 +348,7 @@ function Invoke-FastDownload([string]$Url, [string]$Part, [int64]$Total, [string
     try {
         $ok = [Hop.FastDownload]::Download($Url, $Part, $Total, $Name, $Sync)
         if ($ok) { Write-Log "Downloaded $Name over parallel HTTPS connections." }
+        elseif ([Hop.FastDownload]::LastProblem) { Write-Log "Nothing arrived over parallel connections ($([Hop.FastDownload]::LastProblem)), so curl takes over." }
         $ok
     } catch {
         $why = $_.Exception.GetBaseException()
@@ -353,6 +359,49 @@ function Invoke-FastDownload([string]$Url, [string]$Part, [int64]$Total, [string
         }
         Write-Log "Parallel download fell back to curl: $($why.Message)"
         $false
+    }
+}
+
+function Get-FileSize([string]$Path) {
+    if (Test-Path -LiteralPath $Path) { [int64](Get-Item -LiteralPath $Path).Length } else { [int64]0 }
+}
+
+# Runs curl until the file is whole. A connection that breaks off is opened again for as long as each try brings in
+# more; curl's own --retry covers only some of the ways that happens, and it can even call a short file finished (issue #45).
+function Invoke-CurlToEnd($Download, [string]$Part, [int64]$Total) {
+    $noRevocation = $false
+    $restarted = $false
+    $arrived = $false
+    $idle = 0
+    while ($true) {
+        $before = Get-FileSize $Part
+        $code = Invoke-Curl $Download.Url $Part $Total $Download.FileName -NoRevocationCheck:$noRevocation
+        $size = Get-FileSize $Part
+        if ($code -eq 0 -and (-not $Total -or $size -ge $Total)) { return 0 }
+        # 22 and 33: the server refused to resume, usually because the partial file is already
+        # whole or is from an older link. Start from zero once, but only if the server is
+        # answering: 22 is also any HTTP error, and that shouldn't cost gigabytes of progress.
+        if ($code -in 22, 33 -and -not $restarted -and $size -gt 0 -and (Test-ServerAnswers $Download.Url)) {
+            Write-Log "The server would not resume the download (curl error $code); starting again."
+            Remove-Item -LiteralPath $Part -Force
+            $restarted = $true
+            continue
+        }
+        # Antivirus and work networks that look inside HTTPS often leave a certificate whose revocation
+        # can't be checked. The certificate is still checked, and so is the checksum afterwards.
+        if ($code -eq 35 -and -not $noRevocation) {
+            Write-Log 'The secure connection failed (curl error 35); trying once without the revocation check.'
+            $noRevocation = $true
+            continue
+        }
+        if ($size -gt $before) { $arrived = $true; $idle = 0 } else { $idle++ }
+        # 0 with a short file, and the errors of a connection that was lost or can't be made for the moment.
+        if ($code -notin 0, 6, 7, 18, 28, 52, 55, 56, 92) { return $code }
+        # Nothing has come in at all, so this isn't a connection that comes and goes.
+        if (($code -ne 0 -and -not $arrived) -or $idle -ge 4) { return $code }
+        Write-Log ('The download broke off at {0:N0} bytes (curl {1}); carrying on from there.' -f $size, $code)
+        Set-Status 'The connection dropped. Carrying on from where it was...'
+        Start-Sleep -Seconds (5 + 10 * $idle)
     }
 }
 
@@ -401,26 +450,16 @@ function Invoke-Download($Download, [string]$Path) {
             Set-Status "Downloading $($Download.FileName)..."
             Start-BitsTransfer -Source $Download.Url -Destination $part
         } else {
-            $code = Invoke-Curl $Download.Url $part $total $Download.FileName
-            # 22 and 33: the server refused to resume, usually because the partial file is already
-            # whole or is from an older link. Start from zero once, but only if the server is
-            # answering: 22 is also any HTTP error, and that shouldn't cost gigabytes of progress.
-            if ($code -in 22, 33 -and (Test-Path -LiteralPath $part) -and (Test-ServerAnswers $Download.Url)) {
-                Write-Log "The server would not resume the download (curl error $code); starting again."
-                Remove-Item -LiteralPath $part -Force
-                $code = Invoke-Curl $Download.Url $part $total $Download.FileName
-            }
-            # Antivirus and work networks that look inside HTTPS often leave a certificate whose revocation
-            # can't be checked. The certificate is still checked, and so is the checksum afterwards.
-            if ($code -eq 35) {
-                Write-Log 'The secure connection failed (curl error 35); trying once without the revocation check.'
-                $code = Invoke-Curl $Download.Url $part $total $Download.FileName -NoRevocationCheck
-            }
+            $code = Invoke-CurlToEnd $Download $part $total
             if ($code -ne 0) { throw (Get-CurlMessage $code) }
         }
     }
 
     $size = (Get-Item -LiteralPath $part).Length
+    # Too short is a connection that broke off, and what arrived is still good: the next try carries on from it.
+    if ($total -and $size -lt $total) {
+        throw ('The connection to the download server keeps breaking off: {0:N1} of {1:N1} GB has arrived. Click Install again; it will pick up where it left off.' -f ($size / 1GB), ($total / 1GB))
+    }
     if ($total -and $size -ne $total) {
         Remove-Item -LiteralPath $part -Force
         Remove-Item -LiteralPath "$part.chunks" -Force -ErrorAction SilentlyContinue

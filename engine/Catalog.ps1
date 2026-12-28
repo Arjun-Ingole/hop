@@ -72,8 +72,52 @@ function New-UbuntuFlavor([string]$Id, [string]$Name, [string]$Note, [string]$Co
     New-Entry $Id $Name $Note ([uri]$base).Host $Color $Id $settings
 }
 
+# From 27, Mint has an installer of its own. It leaves out the whole disk that /cdrom is mounted from, which here is the one with
+# Windows on it, and it reads what it installs from the folders in /cdrom. So as the live system starts, this moves the mount
+# away and puts each folder back where it was. Then /cdrom isn't a mount point, which is all the installer asks about.
+# If any of it fails, /cdrom stays or comes back as it was, and the installer just doesn't list the disk.
+$MintCdrom = @'
+# hop started this Linux Mint from a partition on the disk it is installing to. See Get-MintBoot in hop's engine.
+{
+mkdir -p /run/hop-cdrom || exit 1
+mount --bind /cdrom /run/hop-cdrom || exit 1
+umount -l /cdrom || exit 1
+for folder in /run/hop-cdrom/* /run/hop-cdrom/.disk; do
+    [ -d "$folder" ] || continue
+    mkdir -p "/cdrom/${folder##*/}" && mount --bind "$folder" "/cdrom/${folder##*/}" || { mount --bind /run/hop-cdrom /cdrom; exit 1; }
+done
+exit 0
+}
+'@ -replace "`r", ''
+
+# The kernel's arguments run that file the way Get-DracutBoot does, and it's on the installer partition, so nothing is unpacked.
+function Get-MintBoot {
+    $casper = Get-CasperBoot
+    $run = '"systemd.run=/bin/sh /cdrom/boot/grub/hop-cdrom.sh" systemd.run_success_action=none systemd.run_failure_action=none systemd.unit=graphical.target systemd.wants=kernel-command-line.service'
+    $casper.BootEdits['(?m)^(\s*linux(?:efi)?\s+/casper/\S+\s+nopersistent)(?=\s)(?![^\n]*systemd\.run=)'] = "`$1 $run"
+    $casper.BootFiles = [ordered]@{ 'boot/grub/hop-cdrom.sh' = $MintCdrom }
+    $casper
+}
+
+# {ROOTGB10} is hop's partition for Linux in the GB, of a thousand million bytes, that its list shows.
+$MintSteps = @(
+    'On the desktop, open **Install Linux Mint**. Pick your language, time zone and keyboard, then make your account.'
+    'At **Installation Type**, choose **Manual Partitioning** and click **Next**.'
+    'In the list, right-click the partition of about **{ROOTGB10} GB** and choose **Assign to /**. It will be formatted as **ext4**.'
+    "Leave **/boot/efi** where it is, on Windows' small **EFI System Partition**. The installer picks it by itself, and doesn't format it."
+    'Click **Next**, and **Next** again on **Advanced options**.'
+    'Check that the **Summary** formats only that one partition, then click **Install**.'
+    "Don't assign or format any other partition, including the 1 GB one next to it.")
+
 function New-MintEdition([string]$Edition, [string]$Name, [string]$Note) {
-    New-Entry "mint-$Edition" $Name $Note 'the Linux Mint mirror at kernel.org' '#69B53F' 'mint' ((Get-CasperBoot) + (Get-UbiquityRoute "mint-$Edition" $Name) + @{
+    New-Entry "mint-$Edition" $Name $Note 'the Linux Mint mirror at kernel.org' '#69B53F' 'mint' ((Get-MintBoot) + @{
+        Kind = 'mint'; Edition = $Edition; Manual = 'Manual Partitioning'; Strategy = 'prepared'; Mode = 'Manual Partitioning'; Steps = $MintSteps
+        Notes = @("Afterwards this PC starts $Name first. Its menu lists **Windows Boot Manager**, and Windows stays in your PC's boot menu too.") })
+}
+
+# Mint before 27, which someone can still have the ISO of, installs with Ubiquity.
+function New-OlderMintEdition([string]$Edition, [string]$Name) {
+    New-Entry "mint-$Edition-22" $Name '' 'the Linux Mint mirror at kernel.org' '#69B53F' 'mint' ((Get-CasperBoot) + (Get-UbiquityRoute "mint-$Edition" $Name) + @{
         Kind = 'mint'; Edition = $Edition; Alongside = 'Install Linux Mint alongside Windows Boot Manager'; Manual = 'Something else' })
 }
 
