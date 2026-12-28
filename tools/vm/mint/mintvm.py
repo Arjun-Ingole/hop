@@ -68,11 +68,6 @@ def install(args):
         print_vars('after-install')
 
 
-def running(vm):
-    output, _ = vm.sh('pgrep -f live-installer/main.py >/dev/null && echo li-yes', quiet=True)
-    return 'li-yes' in output
-
-
 def open_installer(vm):
     """Step 1: "On the desktop, open Install Linux Mint"."""
     screen = cvm.wait_for(vm, ['Install Linux Mint', 'Install Linux'], 420, 'desktop')
@@ -85,16 +80,17 @@ def open_installer(vm):
             button(vm, icon.x, icon.y - 40, 'Install Linux Mint', times=2)
         for _ in range(10):
             time.sleep(4)
-            if running(vm):
-                note('The installer is open')
-                time.sleep(8)
+            screen = vm.look('opening', quiet=True)
+            if screen.has('Welcome to Linux Mint', 'This program will ask you', 'What language'):
+                note('The installer is open: ' + words(screen))
                 return
     raise RuntimeError('The installer did not open.')
 
 
 def go_on(vm, screen, label='Next'):
     if not cvm.click_next(vm, screen, label):
-        raise RuntimeError(f'No {label}:\n{screen.text()}')
+        # White on green isn't always read. The window is always here on this screen, and the button in its corner.
+        vm.click(970, 700, f'the corner of the window, for {label}')
     # So the pointer doesn't cover what's read next.
     vm.move(640, 795)
     time.sleep(3)
@@ -131,6 +127,13 @@ def drive(vm, state):
             return
         if 'summary' in done:
             time.sleep(12)
+        elif 'this program will ask you' in flat and once('welcome', screen):
+            # White on green isn't read. It's right below the sentence.
+            line = screen.find('This program will ask you')
+            words_ = [w for w in line.line]
+            vm.click((min(w.left for w in words_) + max(w.right for w in words_)) / 2, line.y + 66, "Let's go!, below the sentence")
+            vm.move(640, 795)
+            time.sleep(3)
         elif 'what language' in flat and once('language', screen):
             go_on(vm, screen)
         elif 'where are you' in flat and once('timezone', screen):

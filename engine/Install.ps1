@@ -292,7 +292,9 @@ function Test-CameBack($State) {
 
 # A system removed from the catalog since the install still needs its steps and boot loader.
 function Get-StateDistro($State) {
-    $distro = Get-Distro $State.DistroId $State.IsoPath
+    # Set up by a build whose Linux Mint was 22: what's on the installer partition still is.
+    $known = if ($State.DistroId -like 'mint-*' -and $State.IsoPath) { Get-KnownIso $State.IsoPath }
+    $distro = if ($known -like 'mint-*') { Get-Distro $known '' } else { Get-Distro $State.DistroId $State.IsoPath }
     if (-not $distro) { $distro = Get-Distro 'custom' "$($State.Distro).iso" }
     $distro
 }

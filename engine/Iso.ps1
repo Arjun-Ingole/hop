@@ -173,6 +173,8 @@ function Find-IsoDistroId([string]$Root, [string]$VolumeLabel = '') {
         if ($id -eq 'mint') {
             $manifest = "$(& $read 'casper\filesystem.manifest')"
             $id = if ($manifest -match '(?m)^xfce4-session\s') { 'mint-xfce' } elseif ($manifest -match '(?m)^mate-session-manager\s') { 'mint-mate' } elseif ($manifest -match '(?m)^cinnamon\s') { 'mint-cinnamon' } else { $null }
+            # Before 27 it had another installer. An installer hop doesn't know the age of isn't one to guess about.
+            if ($id -and $info -match '^Linux Mint (\d+)') { if ([int]$Matches[1] -lt 27) { $id += '-22' } } else { $id = $null }
         }
     } elseif (Test-Path -LiteralPath (Join-Path $Root 'LiveOS\squashfs.img')) {
         # Dracut's systems name their live image in the boot menu, as root=live:LABEL=.
@@ -190,7 +192,7 @@ function Find-IsoDistroId([string]$Root, [string]$VolumeLabel = '') {
     } elseif ($VolumeLabel -match '^nixos-graphical' -and (Test-Path -LiteralPath (Join-Path $Root 'version.txt'))) {
         $id = 'nixos'
     }
-    if ($id -and (Get-Catalog | Where-Object Id -eq $id)) { $id }
+    if ($id -and (Get-Distro $id '')) { $id }
 }
 
 # The catalog's entry for someone's own ISO, by what's on it, or nothing. Not being able to look is nothing too.
@@ -199,6 +201,6 @@ function Find-CustomIsoDistro([string]$Path, $Hold = $null) {
         $letter = Mount-Iso $Path $Hold
         $label = try { (Get-Volume -DriveLetter $letter -ErrorAction Stop).FileSystemLabel } catch { '' }
         $id = Find-IsoDistroId "$letter`:\" $label
-        if ($id) { Get-Catalog | Where-Object Id -eq $id | Select-Object -First 1 }
+        if ($id) { Get-Distro $id '' | Select-Object -First 1 }
     } catch { Write-Log "Could not look inside the ISO for which system it is: $($_.Exception.Message)" }
 }
