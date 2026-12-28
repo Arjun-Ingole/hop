@@ -382,6 +382,21 @@ checksum, a 100 MB EFI partition, 6 GB of memory and Secure Boot off. Its instal
 
 Not covered: that Acer itself, a real Windows on the same disk, and a real PC.
 
+## Start Linux, on Windows 11 in a virtual PC
+
+[52246374202](https://github.com/Arjun-Ingole/hop/actions/runs/52246374202), scenario `startlinux`, with Secure Boot on. For issue #41: a Linux partition
+on Windows' disk, a boot loader at `\EFI\cachyos\grubx64.efi`, and no startup entry for it. The loader is a copy of Windows' own, so what comes up can say
+which entry started it.
+
+| Step | `BootCurrent` | `BootOrder` |
+| --- | --- | --- |
+| Before | `0003`, Windows Boot Manager | `0003` first |
+| **Start Linux**, then **Restart now** | `0007`, a new `CachyOS` entry | `0003` first, `0007` last |
+| The same again | `0007`, and still only one such entry | The same |
+| One more restart, without hop | `0003` | The same |
+
+`BootNext` was clear each time. Not covered: a real Linux loader started this way, a firmware that drops entries by itself, and that Acer.
+
 ## Shrinking from outside Windows
 
 `.github/workflows/shrink.yml` builds hop's shrink tool in a Fedora container and tests it three ways. See
