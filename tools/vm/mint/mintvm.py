@@ -88,19 +88,17 @@ def open_installer(vm):
 
 
 def go_on(vm, screen, label='Next'):
-    """Next, Back and Quit are in the bottom right corner, in that order. White on green isn't always read, so Next can be the
-    one before Back, or before Quit on the first page, which has no Back."""
+    """Quit, Back and Next are in the bottom right corner, in that order. White on green isn't always read, but it's the last
+    one, and the window is always in the same place."""
     corner = dict(exact=True, region=(0.3, 0.8, 0.85, 0.95))
-    button_ = screen.find(label, pick='right', **corner)
-    back, quit_ = screen.find('Back', pick='right', **corner), screen.find('Quit', pick='right', **corner)
-    if button_:
-        vm.click_on(button_, label)
-    elif back and quit_:
-        vm.click(back.x - (quit_.x - back.x), back.y, f'before Back, for {label}')
-    elif quit_ or back:
-        vm.click((quit_ or back).x - 90, (quit_ or back).y, f'before {(quit_ or back).line_text}, for {label}')
+    seen = screen.find(label, pick='right', **corner)
+    quit_ = screen.find('Quit', pick='right', **corner)
+    if seen:
+        vm.click_on(seen, label)
+    elif quit_ and quit_.x < 930:
+        vm.click(970, quit_.y, f'the last button, for {label}')
     else:
-        raise RuntimeError(f'No {label}, Back or Quit:\n{screen.text()}')
+        raise RuntimeError(f'No {label} or Quit where they should be:\n{screen.text()}')
     # So the pointer doesn't cover what's read next.
     vm.move(640, 795)
     time.sleep(3)
