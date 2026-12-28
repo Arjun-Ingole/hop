@@ -1118,6 +1118,12 @@ Describe 'Read-Iso' {
             { Assert-IsoTriedThere $omarchy $iso -SecondDisk } | Should -Throw "hop hasn't tried this version of Omarchy on a second disk*Nothing has been changed*disk Windows is on."
             { Assert-IsoTriedThere $omarchy $iso } | Should -Not -Throw
         }
+        It 'refuses 4.6, whose root image is another kind, both ways' {
+            New-IsoFiles @{ 'arch\x86_64\omarchy-root.sfs' = 'x' }
+            $iso = [pscustomobject]@{ Letter = 'HOPISO' }
+            { Assert-IsoTriedThere $omarchy $iso -FullDisk } | Should -Throw "hop hasn't tried replacing Windows*"
+            { Assert-IsoTriedThere $omarchy $iso -SecondDisk } | Should -Throw "hop hasn't tried this version of Omarchy on a second disk*"
+        }
         It 'lets 4.0 go on a second disk, and refuses it replacing Windows, which is now made for 4.5''s root image' {
             New-IsoFiles @{ 'arch\x86_64\airootfs.sfs' = 'x' }
             $iso = [pscustomobject]@{ Letter = 'HOPISO' }
