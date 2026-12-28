@@ -22,8 +22,6 @@ All three Linux Mint 27 editions were installed and started in a virtual PC, wit
 
 ## 0.3.9 - 2026-12-27
 
-
-
 ### Added
 
 - **Kali Linux**, next to Windows, with its full offline installer. It needs Secure Boot off.
