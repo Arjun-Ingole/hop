@@ -184,6 +184,20 @@ hop pauses BitLocker for three restarts, but changes to startup can still trigge
 Some firmwares reset their boot list. On Lenovo PCs, turn off **Boot Order Lock** in the BIOS. hop adds the
 entry back each time you click **Restart now**.
 
+## Linux is installed, but the PC only starts Windows
+
+Some firmware drops the startup entry Linux made, or never shows it. Linux is still on the disk. Open hop in Windows and click **Start Linux**. hop finds
+Linux's boot loader, adds the entry back if it's missing, and restarts into it once. What the PC starts by default stays the same.
+
+To make it stick on an **Acer**: tap **F2** as the PC powers on, and under **Security** set a **Supervisor Password**. Then **Select an UEFI file as
+trusted for executing** can be chosen. Pick **EFI**, the folder of your Linux, and the file hop names, such as `grubx64.efi` or `shimx64.efi`. Give it a name
+and save. It's in the **F12** menu from then on. On other makes, turn off **Boot Order Lock** if the BIOS has it, and put Linux first in the boot order.
+
+## The download keeps stopping
+
+hop goes on by itself when the connection comes back, for up to four minutes. After that it stops and keeps everything it has, so click **Install** again and it goes on
+from there. If it never gets going, download the ISO in your browser and choose **Use an ISO file**.
+
 ## The Windows drive is read-only in Linux
 
 Windows may be hibernating, and laptops can do that by themselves. Restart Windows fully, not shut down or

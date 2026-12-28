@@ -23,6 +23,18 @@ Most Linux systems show a menu with Windows on it as the PC starts. Or tap your 
 | HP | F9 |
 | Acer, Dell, Lenovo, Gigabyte, Toshiba, Razer | F12 |
 
+## The PC only starts Windows
+
+Some PCs forget Linux's place in the startup menu, or never show it. Linux is still on the disk.
+
+1. Open hop in Windows and click **Start Linux**.
+2. Click **Restart now**. hop adds Linux back to the startup menu if it's missing, and the PC restarts into it once.
+
+If your PC forgets it every time, use **Start Linux** whenever you want Linux. Or try to make it stick:
+
+- **Acer:** tap F2 as the PC powers on. Under **Security**, set a **Supervisor Password**. Then choose **Select an UEFI file as trusted for executing**, and pick **EFI**, your Linux's folder, and the file hop names. Save, and it's in the F12 menu for good.
+- **Others:** in the BIOS, turn off **Boot Order Lock** if it's there, and put Linux first in the boot order.
+
 ## Windows isn't in the Linux menu
 
 Start Windows with the boot menu key for now. Then, in Linux, open a terminal and run:

@@ -241,14 +241,15 @@
     ubuntu: UBUNTU, xubuntu: UBUNTU, 'ubuntu-budgie': UBUNTU, ubuntucinnamon: UBUNTU, edubuntu: UBUNTU, ubuntustudio: UBUNTU,
     elementary: ['Pick your language, then choose <b>Custom Install (Advanced)</b>.', 'Click <b>LINUXROOT</b>. Use it as Root (/), formatted as ext4.', 'Click <b>LINUXBOOT</b>. Use it as Boot (/boot/efi), as FAT32. Then <b>Install</b>.'],
     pop: ['Pick your language, then choose <b>Custom (Advanced)</b>.', 'Click <b>LINUXROOT</b>. Use it as Root (/), formatted as ext4.', 'Click <b>LINUXBOOT</b>. Use it as Boot (/boot/efi), as FAT32. Then <b>Install</b>.'],
-    mint: ['Click <b>Continue</b> until <b>Installation type</b>.', 'Click the big partition hop made, then <b>Change...</b>', 'Use it as <b>Ext4</b>, tick <b>Format</b>, mount it at <b>/</b>, then <b>Install Now</b>.'],
+    zorin: ['Click <b>Continue</b> until <b>Installation type</b>.', 'Click the big partition hop made, then <b>Change...</b>', 'Use it as <b>Ext4</b>, tick <b>Format</b>, mount it at <b>/</b>, then <b>Install Now</b>.'],
+    mint: ['Open <b>Install Linux Mint</b> and make your account.', 'Choose <b>Manual Partitioning</b>. Never <b>Automated Installation</b>.', 'Right-click the big partition hop made, choose <b>Assign to /</b>, then <b>Next</b> and <b>Install</b>.'],
     fedora: ['On the welcome screen, choose <b>Not Now</b>, then open the install app.', 'Pick the drive with the space hop set aside.', 'Choose <b>Share disk with other operating systems</b>. Never <b>Use entire disk</b>.'],
     debian: ['Press Enter on <b>Live system</b>, then open <b>Install Debian</b>.', 'Choose <b>Manual partitioning</b>. Make an <b>ext4</b> partition at <b>/</b> in the free space.', 'Edit the <b>EFI System Partition</b>: mount it at <b>/boot/efi</b> and keep it.'],
     cachyos: ['Click <b>Launch installer</b>, and choose <b>GRUB</b> as the boot loader.', 'Choose <b>Manual partitioning</b>. Make an <b>ext4</b> partition at <b>/</b> in the free space.', 'Edit the <b>EFI System Partition</b>: mount it at <b>/boot/efi</b> and keep it.'],
     arch: ['Type <code>archinstall</code> and press Enter.', 'In <b>Disk configuration</b>, make an <b>ext4</b> partition at <b>/</b> in the free space.', 'Mount the EFI partition at <b>/boot/efi</b>, unformatted, and pick <b>Grub</b>.'],
     omarchy: ['Press <b>Return</b>, choose your keyboard and make your account.', 'Pick the disk Windows is on.', 'Choose <b>Free space install</b>. Not <b>Full disk install</b>: that erases Windows.'],
   };
-  STEPS.zorin = STEPS['mint-cinnamon'] = STEPS['mint-xfce'] = STEPS['mint-mate'] = STEPS.mint;
+  STEPS['mint-cinnamon'] = STEPS['mint-xfce'] = STEPS['mint-mate'] = STEPS.mint;
   STEPS.ultramarine = STEPS.fedora;
   STEPS['fedora-kde'] = ['In the Welcome Center window, click <b>Install to Hard Drive</b>.', ...STEPS.fedora.slice(1)];
   STEPS.nixos = ['The installer opens by itself. Choose <b>Manual partitioning</b>.', 'Edit <b>LINUXROOT</b>: format it as <b>ext4</b>, mounted at <b>/</b>.', 'Edit <b>LINUXBOOT</b>: keep it, mounted at <b>/boot</b>.'];

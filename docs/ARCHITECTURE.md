@@ -55,6 +55,7 @@ in a runspace and calls their functions one at a time. Progress comes back throu
 | `Boot.ps1` | The copied boot menu, the EFI partition and the startup entry |
 | `State.ps1` | What hop left on this PC, and `state.json` |
 | `OtherLinux.ps1` | Finds and removes another Linux, such as Pond |
+| `StartLinux.ps1` | Finds how the Linux on this PC starts, and restarts into it once |
 | `Install.ps1` | The main flows: install, restart and undo |
 | `MakeRoom.ps1` | Clears what stops a drive shrinking, across a restart if it must, and puts it all back |
 | `Shrink.ps1` | Shrinks a drive from outside Windows when Windows can't: see [Shrinking from outside Windows](#shrinking-from-outside-windows) |
@@ -297,6 +298,20 @@ Its partitioner knows that installer files can be on the disk being installed to
 and locks it, and offers the rest. Its GRUB only looks in `/EFI/kali`, so `Set-GrubPrefix` changes that in hop's copy, as for NixOS. Here it's
 `grubx64.efi`, which its shim starts, so the catalog has `GrubFile`.
 
+## Linux Mint
+
+Mint 22 and earlier use Ubiquity. From 27, Mint has `live-installer`, read in its source and seen in a virtual PC. Its `get_disks()` leaves out the
+whole disk behind the mount point `/cdrom`, and here that disk is the one Windows and hop's partitions are on. It also reads what it installs from
+`/cdrom/casper` and `/cdrom/pool`. So `Get-MintBoot` puts a small script on `HOPINSTALL`, and the kernel's arguments have systemd run it as the live
+system starts, the way Fedora's does. The script mounts the partition again at `/run/hop-cdrom`, takes `/cdrom` away, and puts each folder back
+under it. Then `/cdrom` isn't a mount point, and its folders are all there. Nothing is unpacked, and nothing Secure Boot checks changes.
+
+It can't make partitions, so hop does (`prepared`), and its steps assign `/` to `LINUXROOT`. It picks the disk's first EFI partition by itself, which
+is Windows', and never formats that. `LINUXBOOT` stays empty, as with Ubiquity.
+
+`$MintTried` names the releases hop takes. A newer one waits until it's been tried, and the weekly catalog check says so. An older ISO of someone's own
+is the entry `mint-<edition>-22`, which isn't in the list but keeps Ubiquity's steps.
+
 ## The installer partition's own boot loader
 
 `\EFI\BOOT\BOOTX64.EFI` is what firmware starts on a disk it has no entry for. Some firmware goes further, and makes an entry for a disk
@@ -476,6 +491,16 @@ A startup entry only says which partition and file it starts, and Windows' EFI p
 systems. So `Find-OtherSystem` ties an entry there to the Linux being removed only if there's no other Linux it could
 belong to, or if the small `grub.cfg` next to it names the file system of a partition being removed. Anything else
 stays, with its name in `Kept`, and the screen says so. A leftover entry is much easier to fix than another system's.
+
+## Starting Linux
+
+Some firmware keeps only the startup entries it made, or won't show others (issue #41, an Acer with InsydeH2O). `StartLinux.ps1` looks when asked, never as
+hop opens. It lists each folder under `\EFI` on Windows' EFI partition, and on `LINUXBOOT`, with a Linux boot loader in it. One whose `grub.cfg`
+names a file system that isn't here belongs to a Linux that's gone, and is left out. The one that names a file system that is here comes first, then one that's
+new since hop's setup, then the newest.
+
+`Start-Linux` adds an entry if there isn't one, sets `BootNext`, reads it back, and restarts. It never changes what's first in `BootOrder`. The entry has the
+system's name without `(hop)`, so Undo and Clean up leave it alone and **Remove** takes it with its Linux.
 
 ## What earlier systems leave
 

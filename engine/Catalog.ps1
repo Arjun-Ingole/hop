@@ -76,19 +76,19 @@ function New-UbuntuFlavor([string]$Id, [string]$Name, [string]$Note, [string]$Co
 # Windows on it, and it reads what it installs from the folders in /cdrom. So as the live system starts, this moves the mount
 # away and puts each folder back where it was. Then /cdrom isn't a mount point, which is all the installer asks about.
 # If any of it fails, /cdrom stays or comes back as it was, and the installer just doesn't list the disk.
-$MintCdrom = @'
-# hop started this Linux Mint from a partition on the disk it is installing to. See Get-MintBoot in hop's engine.
-{
-mkdir -p /run/hop-cdrom || exit 1
-mount --bind /cdrom /run/hop-cdrom || exit 1
-umount -l /cdrom || exit 1
-for folder in /run/hop-cdrom/* /run/hop-cdrom/.disk; do
-    [ -d "$folder" ] || continue
-    mkdir -p "/cdrom/${folder##*/}" && mount --bind "$folder" "/cdrom/${folder##*/}" || { mount --bind /run/hop-cdrom /cdrom; exit 1; }
-done
-exit 0
-}
-'@ -replace "`r", ''
+$MintCdrom = @(
+    '# hop started this Linux Mint from a partition on the disk it is installing to. See Get-MintBoot in hop''s engine.'
+    '{'
+    'mkdir -p /run/hop-cdrom || exit 1'
+    'mount --bind /cdrom /run/hop-cdrom || exit 1'
+    'umount -l /cdrom || exit 1'
+    'for folder in /run/hop-cdrom/* /run/hop-cdrom/.disk; do'
+    '    [ -d "$folder" ] || continue'
+    '    mkdir -p "/cdrom/${folder##*/}" && mount --bind "$folder" "/cdrom/${folder##*/}" || { mount --bind /run/hop-cdrom /cdrom; exit 1; }'
+    'done'
+    'exit 0'
+    '}'
+) -join "`n"
 
 # The kernel's arguments run that file the way Get-DracutBoot does, and it's on the installer partition, so nothing is unpacked.
 function Get-MintBoot {
