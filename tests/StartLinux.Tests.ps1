@@ -2,20 +2,6 @@
 
 BeforeAll {
     . (Join-Path $PSScriptRoot 'Load-Engine.ps1')
-    # hop.exe's own type, in the parts this file needs, so what would be written to the firmware is kept here instead.
-    if (-not ('Hop.Firmware' -as [type])) {
-        Add-Type -TypeDefinition @'
-namespace Hop {
-    public static class Firmware {
-        public static string Made; public static int? Next; public static bool Forgets;
-        public static int CreateBootEntry(string description, int number, long start, long size, string guid, string path) { Made = description + "|" + number + "|" + start + "|" + size + "|" + guid + "|" + path; return 9; }
-        public static void SetBootNext(int number) { Next = Forgets ? (int?)null : number; }
-        public static int? BootNext() { return Next; }
-        public static void ClearBootNext() { Next = null; }
-    }
-}
-'@
-    }
     Mock Write-Log { }
     Mock Set-Status { }
     $here = 'aaaaaaaa-1111-4222-8333-444444444444'
@@ -120,42 +106,46 @@ Describe 'Finding how Linux starts' {
 
 Describe 'Restarting into Linux' {
     BeforeEach {
-        [Hop.Firmware]::Made = $null; [Hop.Firmware]::Next = $null; [Hop.Firmware]::Forgets = $false
+        # Never this PC's own startup menu.
+        $script:made = $null; $script:next = $null; $script:forgets = $false
+        Mock New-BootEntry { $script:made = "$Name|$($Partition.PartitionNumber)|$($Partition.Guid)|$Path"; 9 }
+        Mock Set-BootOnce { if (-not $script:forgets) { $script:next = $Number } }
+        Mock Get-BootOnce { $script:next }
+        Mock Clear-BootOnce { $script:next = $null }
         $esp = [pscustomobject]@{ DiskNumber = 0; PartitionNumber = 1; Guid = '{esp}'; Offset = [int64]1MB; Size = [int64]100MB }
         $script:number = $null
         Mock Get-LinuxStarts { [pscustomobject]@{ Name = 'CachyOS'; Path = '\EFI\cachyos\grubx64.efi'; Number = $script:number; Partition = $esp; Selection = '0:{esp}|\EFI\cachyos\grubx64.efi' } }
         Mock Suspend-BitLockerForSetup { $false }
-        Mock Get-Disk { [pscustomobject]@{ LogicalSectorSize = 512 } }
         Mock Get-BootMenuKey { 'F12' }
         Mock Invoke-Shutdown { }
     }
     It 'adds the entry back when it is missing, and starts it once' {
         Start-Linux '0:{esp}|\EFI\cachyos\grubx64.efi'
-        [Hop.Firmware]::Made | Should -Be 'CachyOS|1|2048|204800|{esp}|\EFI\cachyos\grubx64.efi'
-        [Hop.Firmware]::Next | Should -Be 9
+        $script:made | Should -Be 'CachyOS|1|{esp}|\EFI\cachyos\grubx64.efi'
+        $script:next | Should -Be 9
         Should -Invoke Suspend-BitLockerForSetup -Times 1
         Should -Invoke Invoke-Shutdown -Times 1
     }
     It 'makes no second entry when there is one' {
         $script:number = 0
         Start-Linux '0:{esp}|\EFI\cachyos\grubx64.efi'
-        [Hop.Firmware]::Made | Should -BeNullOrEmpty
-        [Hop.Firmware]::Next | Should -Be 0
+        $script:made | Should -BeNullOrEmpty
+        $script:next | Should -Be 0
     }
     It 'does nothing when it is not what was on the screen' {
         { Start-Linux '0:{esp}|\EFI\other\grubx64.efi' } | Should -Throw '*has changed*'
-        [Hop.Firmware]::Next | Should -BeNullOrEmpty
+        $script:next | Should -BeNullOrEmpty
         Should -Invoke Invoke-Shutdown -Times 0
     }
     It 'does not restart when the firmware forgets the request' {
-        [Hop.Firmware]::Forgets = $true
+        $script:forgets = $true
         { Start-Linux '0:{esp}|\EFI\cachyos\grubx64.efi' } | Should -Throw '*F12*'
         Should -Invoke Invoke-Shutdown -Times 0
     }
     It 'forgets the one-time start when Windows does not restart' {
         Mock Invoke-Shutdown { throw 'no' }
         { Start-Linux '0:{esp}|\EFI\cachyos\grubx64.efi' } | Should -Throw 'no'
-        [Hop.Firmware]::Next | Should -BeNullOrEmpty
+        $script:next | Should -BeNullOrEmpty
     }
 }
 
