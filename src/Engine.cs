@@ -126,6 +126,19 @@ namespace Hop
         public string BootKey;          // the key that opens this PC's boot menu
     }
 
+    public sealed class LinuxStart
+    {
+        public string Name;
+        public bool Listed;             // the startup menu has an entry for it
+        public string Selection;
+    }
+
+    public sealed class LinuxStartInfo
+    {
+        public LinuxStart[] Starts;
+        public string[] Help;           // what to try if Windows opens instead
+    }
+
     public sealed class InstallSteps
     {
         public string[] Steps;
@@ -565,6 +578,19 @@ namespace Hop
         public Task RestartIntoInstallerFirstAsync() => InvokeAsync("Restart-IntoInstallerFirst");
 
         public Task RestartIntoFirmwareAsync() => InvokeAsync("Restart-IntoFirmware");
+
+        /// <summary>How the Linux on this PC starts, the likeliest first, and what to try if Windows opens instead.</summary>
+        public async Task<LinuxStartInfo> GetLinuxStartInfoAsync()
+        {
+            var info = (await InvokeAsync("Get-LinuxStartInfo")).Single;
+            return new LinuxStartInfo
+            {
+                Starts = ItemsOf(info, "Starts").Select(o => new LinuxStart { Name = Get<string>(o, "Name"), Listed = Get<bool>(o, "Listed"), Selection = Get<string>(o, "Selection") }).ToArray(),
+                Help = Get<string[]>(info, "Help") ?? new string[0],
+            };
+        }
+
+        public Task StartLinuxAsync(string selection) => InvokeAsync("Start-Linux", new Hashtable { ["Selection"] = selection });
 
         public Task RemoveOtherSystemAsync(string selection) => InvokeAsync("Remove-OtherSystem", new Hashtable { ["Selection"] = selection });
 

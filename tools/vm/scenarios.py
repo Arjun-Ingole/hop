@@ -4,6 +4,7 @@ Each scenario saves a screen at every step. What it prints goes to the job's log
 a scenario finishing says hop worked: look at the screens and read the log."""
 import json
 import os
+import re
 import time
 
 import hopvm
@@ -1213,6 +1214,67 @@ def scenario_shrinkoffline(bench):
     vm.shot('offline-after-next-start')
     print(vm.ps(VOLUME_HEALTH, timeout=900), flush=True)
     s.facts('after the next start')
+
+
+def scenario_startlinux(bench):
+    """Issue #41: a Linux on the disk that the firmware has no entry for. Start Linux adds it back and starts it once.
+    The stand-in for its boot loader is Windows' own, so what comes up can say which entry started it."""
+    linux_heads()
+    vm, s = bench.fresh()
+    s.desktop()
+    s.get_hop()
+    print(vm.ps(RAW_WRITE.replace('@PORT@', str(hopvm.PORT)) + r"""
+$c = Get-Partition -DriveLetter C
+Resize-Partition -DiskNumber $c.DiskNumber -PartitionNumber $c.PartitionNumber -Size ($c.Size - 12GB)
+Set-Head (New-Partition -DiskNumber $c.DiskNumber -Size 10GB -GptType $linux) 'stays.bin'
+mountvol S: /s
+New-Item -ItemType Directory -Force S:\EFI\cachyos | Out-Null
+Copy-Item S:\EFI\Microsoft\Boot\bootmgfw.efi S:\EFI\cachyos\grubx64.efi
+mountvol S: /d
+"planted"
+""", timeout=240), flush=True)
+    order = r"""
+"BootCurrent: {0:X4}" -f [Hop.Firmware]::BootCurrent()
+"BootNext: " + [Hop.Firmware]::BootNext()
+"BootOrder: " + (([Hop.Firmware]::BootOrderNumbers() | ForEach-Object { '{0:X4}' -f $_ }) -join ' ')
+foreach ($e in [Hop.Firmware]::ListEntries()) { "entry {0:X4} | {1} | {2}" -f $e.Number, $e.Description, $e.Path }
+"""
+
+    def facts(why):
+        text = vm.ps(HOP_FIRMWARE + order, timeout=90)
+        print(f'===== {why}\n{text}', flush=True)
+        return text
+
+    def field(text, name):
+        return re.search(rf'(?m)^{name}: ?(.*?)\s*$', text).group(1)
+
+    before = facts('before')
+    assert 'cachyos' not in before.lower(), 'there is an entry already'
+    for turn, listed in (('lost', False), ('listed', True)):
+        s.open_as_a_person(f'start-{turn}-elevation-prompt')
+        s.settle()
+        vm.shot(f'start-{turn}-choose')
+        s.press('Start Linux', limit=60)
+        s.wait_button('Restart now', limit=120)
+        time.sleep(2)
+        vm.shot(f'start-{turn}-screen')
+        shown = ' '.join(s.names())
+        print(shown, flush=True)
+        assert 'CachyOS' in shown, 'it is not called CachyOS'
+        assert ("doesn't list" in shown) != listed, 'it says the wrong thing about the startup menu'
+        boot = vm.agent_boot.get('user')
+        s.press('Restart now', limit=30)
+        vm.wait_agent('user', limit=600, not_boot=boot)
+        after = facts(f'after starting it, {turn}')
+        entry = re.search(r'(?m)^entry (\w{4}) \| CachyOS \| (\S+)', after)
+        assert entry and entry.group(2) == r'\EFI\cachyos\grubx64.efi', 'its entry is not there'
+        assert after.count('| CachyOS |') == 1, 'it made more than one entry'
+        assert field(after, 'BootCurrent') == entry.group(1), 'something else started'
+        assert field(after, 'BootNext') == '', 'the one-time start is still set'
+        assert field(after, 'BootOrder').split()[0] == field(before, 'BootOrder').split()[0], 'what starts first has changed'
+    restart_and_wait(vm)
+    assert field(facts('after one more restart'), 'BootCurrent') == field(before, 'BootCurrent'), 'Windows does not start by itself any more'
+    s.hop_log()
 
 
 def scenario_stuckinstall(bench):

@@ -186,26 +186,6 @@ Describe 'FastDownload safety and fallback' {
         (Get-Item -LiteralPath $part).Length | Should -Be 1024
     }
 
-    It 'keeps what it has when the connection drops, and starts clean only with nothing downloaded' {
-        $giveUp = [Hop.FastDownload].GetMethod('GiveUp', [Reflection.BindingFlags]'NonPublic,Static')
-        $part = Join-Path $TestDrive 'dropped.part'
-        foreach ($some in $true, $false) {
-            [IO.File]::WriteAllBytes($part, (New-Object byte[] 4096))
-            Set-Content -LiteralPath "$part.chunks" 'old'
-            $call = { $giveUp.Invoke($null, [object[]]@([string]$part, [string]"$part.chunks", [int64]4096, [int]1024, [bool[]]@($some, $false, $false, $false), [IO.IOException]::new('gone'))) }
-            if ($some) {
-                $caught = try { & $call; $null } catch { $_.Exception.GetBaseException() ; $_.Exception }
-                ($caught | Out-String) | Should -BeLike '*carries on from where it was*'
-                Get-Content -LiteralPath "$part.chunks" | Should -Be '4096|1024|1000'
-                (Get-Item -LiteralPath $part).Length | Should -Be 4096
-            } else {
-                & $call | Should -BeFalse
-                $part | Should -Not -Exist
-                "$part.chunks" | Should -Not -Exist
-            }
-        }
-    }
-
     It 'doesn''t let curl near a download it can carry on with, when the server can''t be reached' {
         $iso = Join-Path $TestDrive 'offline.iso'
         [IO.File]::WriteAllBytes("$iso.part", (New-Object byte[] 4096))
@@ -228,5 +208,135 @@ Describe 'FastDownload safety and fallback' {
         Remove-OldDownloads $old.Selection
         Test-Path -LiteralPath $part | Should -BeFalse
         Test-Path -LiteralPath $chunks | Should -BeFalse
+    }
+}
+
+Describe 'A download over a connection that breaks' {
+    BeforeAll {
+        if (-not ('BreakingServer' -as [type])) { 
+            # Windows PowerShell only gives it System.dll, and the certificate is made with something in System.Core.
+            $more = if ($PSVersionTable.PSVersion.Major -lt 6) { @{ ReferencedAssemblies = 'System.Core' } } else { @{ IgnoreWarnings = $true } }
+            Add-Type -Path (Join-Path $PSScriptRoot 'BreakingServer.cs') @more
+        }
+        $size = 40MB
+        function Get-Part([string]$Name) { Join-Path $TestDrive "$Name.iso.part" }
+        function Test-Same([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($server.Content)) -replace '-', '') }
+        function Get-Interrupted([scriptblock]$Action) {
+            try { [void](& $Action); $null } catch { for ($e = $_.Exception; $e; $e = $e.InnerException) { if ($e -is [Hop.DownloadInterruptedException]) { return $e } }; throw }
+        }
+        $patience = [Hop.FastDownload]::PatienceMs
+    }
+    BeforeEach { $server = New-Object BreakingServer $size; [Hop.FastDownload]::PatienceMs = 5000 }
+    AfterEach { $server.Dispose(); [Hop.FastDownload]::PatienceMs = $patience }
+
+    It 'finishes, asking only for what is missing, when every connection is cut off partway' {
+        $part = Get-Part 'cut'
+        # No part of the file ever arrives in one go, which is what a slow line was like for issue #45.
+        $server.CutAfter = 3MB
+        [Hop.FastDownload]::Download($server.Url, $part, $size, 'cut.iso', $null) | Should -BeTrue
+        Test-Same $part | Should -BeTrue
+        "$part.chunks" | Should -Not -Exist
+        # Starting a piece again from its beginning would have sent much more than the file.
+        $server.Sent | Should -BeLessThan ($size * 1.2)
+    }
+    It 'waits for a connection that goes away for a few seconds' {
+        $part = Get-Part 'dark'
+        $server.CutAfter = 3MB; $server.DarkAfterRequests = 6; $server.DarkForMs = 2500
+        [Hop.FastDownload]::Download($server.Url, $part, $size, 'dark.iso', $null) | Should -BeTrue
+        Test-Same $part | Should -BeTrue
+    }
+    It 'keeps every byte when it stays away, and carries on from there next time' {
+        $part = Get-Part 'gone'
+        $server.CutAfter = 3MB; $server.DarkAfterRequests = 6; $server.DarkForMs = 3600000
+        $e = Get-Interrupted { [Hop.FastDownload]::Download($server.Url, $part, $size, 'gone.iso', $null) }
+        $e.Message | Should -BeLike '*carries on from where it was*'
+        (Get-Item -LiteralPath $part).Length | Should -Be $size
+        $sent = $server.Sent
+        $sent | Should -BeGreaterThan 0
+        $server.DarkForMs = 0; $server.CutAfter = 0
+        [Hop.FastDownload]::Download($server.Url, $part, $size, 'gone.iso', $null) | Should -BeTrue
+        Test-Same $part | Should -BeTrue
+        # A little of what was on its way when it broke never arrived, so that's sent twice.
+        ($server.Sent - $sent) | Should -BeLessThan ($size - $sent + 4MB)
+    }
+    It 'carries on from the list hop 0.3.9 left' {
+        $part = Get-Part 'older'
+        $bytes = [byte[]]$server.Content.Clone()
+        [Array]::Clear($bytes, 8MB, 32MB)
+        [IO.File]::WriteAllBytes($part, $bytes)
+        Set-Content -LiteralPath "$part.chunks" "$size|$(8MB)|10000"
+        [Hop.FastDownload]::Download($server.Url, $part, $size, 'older.iso', $null) | Should -BeTrue
+        Test-Same $part | Should -BeTrue
+        $server.Sent | Should -Be 32MB
+    }
+    It 'uses fewer connections when the server objects to four' {
+        $part = Get-Part 'busy'
+        $server.MostAtOnce = 1
+        [Hop.FastDownload]::Download($server.Url, $part, $size, 'busy.iso', $null) | Should -BeTrue
+        Test-Same $part | Should -BeTrue
+    }
+    It 'leaves it to curl, with a reason for the log, when nothing ever arrives' {
+        $part = Get-Part 'refused'
+        $server.AnswerWith = 403
+        [Hop.FastDownload]::Download($server.Url, $part, $size, 'refused.iso', $null) | Should -BeFalse
+        [Hop.FastDownload]::LastProblem | Should -Not -BeNullOrEmpty
+        $part | Should -Not -Exist
+    }
+    It 'leaves it to curl when the server sends the whole file instead of a part' {
+        $part = Get-Part 'whole'
+        $server.IgnoreRanges = $true
+        [Hop.FastDownload]::Download($server.Url, $part, $size, 'whole.iso', $null) | Should -BeFalse
+        $part | Should -Not -Exist
+    }
+    It 'never throws away what it has because of one odd answer' {
+        $part = Get-Part 'odd'
+        $server.CutAfter = 3MB; $server.DarkAfterRequests = 6; $server.DarkForMs = 3600000
+        [void](Get-Interrupted { [Hop.FastDownload]::Download($server.Url, $part, $size, 'odd.iso', $null) })
+        $server.DarkForMs = 0; $server.IgnoreRanges = $true
+        (Get-Interrupted { [Hop.FastDownload]::Download($server.Url, $part, $size, 'odd.iso', $null) }) | Should -Not -BeNullOrEmpty
+        $server.IgnoreRanges = $false; $server.CutAfter = 0
+        [Hop.FastDownload]::Download($server.Url, $part, $size, 'odd.iso', $null) | Should -BeTrue
+        Test-Same $part | Should -BeTrue
+    }
+}
+
+Describe 'curl on a connection that breaks' {
+    BeforeEach {
+        $iso = Join-Path $TestDrive 'c.iso'
+        Remove-Item "$iso*" -Force -ErrorAction SilentlyContinue
+        Mock Set-Stage { }
+        Mock Set-Status { }
+        Mock Assert-DownloadRoom { }
+        Mock Start-Sleep { }
+        Mock Test-Path { $true } -ParameterFilter { $Path -like '*curl.exe' }
+        $download = [pscustomobject]@{ Url = 'https://nowhere.invalid/c.iso'; Size = [int64]1000; FileName = 'c.iso' }
+        $script:runs = 0
+        function Add-Bytes([int]$Count) { $f = [IO.File]::Open("$iso.part", 'Append'); $f.Write((New-Object byte[] $Count), 0, $Count); $f.Dispose() }
+    }
+    It 'runs again when curl calls a short file finished, as in issue #45' {
+        Mock Invoke-Curl { $script:runs++; Add-Bytes 250; 0 }
+        Invoke-Download $download $iso
+        $script:runs | Should -Be 4
+        (Get-Item -LiteralPath $iso).Length | Should -Be 1000
+    }
+    It 'runs again after a dropped connection for as long as more arrives' {
+        Mock Invoke-Curl { $script:runs++; Add-Bytes 100; if ($script:runs -lt 10) { 18 } else { 0 } }
+        Invoke-Download $download $iso
+        $script:runs | Should -Be 10
+    }
+    It 'keeps what arrived when no more does, and says so' {
+        Mock Invoke-Curl { $script:runs++; if ($script:runs -eq 1) { Add-Bytes 400 }; 0 }
+        { Invoke-Download $download $iso } | Should -Throw '*pick up where it left off*'
+        (Get-Item -LiteralPath "$iso.part").Length | Should -Be 400
+    }
+    It 'says straight away that there is no connection when nothing has come in' {
+        Mock Invoke-Curl { $script:runs++; 6 }
+        { Invoke-Download $download $iso } | Should -Throw "*Couldn't reach the download server*"
+        $script:runs | Should -Be 1
+    }
+    It 'starts over only when the file is bigger than it should be' {
+        Mock Invoke-Curl { Add-Bytes 1200; 0 }
+        { Invoke-Download $download $iso } | Should -Throw '*wrong size*'
+        "$iso.part" | Should -Not -Exist
     }
 }
