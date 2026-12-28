@@ -106,6 +106,19 @@ def go_on(vm, screen, label='Next'):
     time.sleep(3)
 
 
+PAGES = (
+    ('welcome', ('this program will ask you',)),
+    ('language', ('what language', 'formats united', 'francais', 'filipino')),
+    ('timezone', ('where are you', 'timezone', 'region')),
+    ('keyboard', ('keyboard layout', 'keyboard model', 'type here to test')),
+    ('user', ('who are you', 'pick a username', 'choose a password')),
+    ('type', ('manual partitioning',)),
+    ('partitions', ('gparted', 'select partitions and click')),
+    ('advanced', ('advanced options', 'grub boot menu', 'anything else to set up', 'suit most computers')),
+    ('summary', ('check that everything', 'filesystem operations', 'user settings', 'system settings')),
+)
+
+
 def drive(vm, state):
     done = set()
     deadline = time.time() + 3600
@@ -137,30 +150,27 @@ def drive(vm, state):
             return
         if 'summary' in done:
             time.sleep(12)
-        elif 'this program will ask you' in flat and once('welcome', screen):
+            continue
+        # The pages come in this order, and one misread sentence mustn't stop it, so each has several phrases.
+        page = next((name for name, _ in PAGES if name not in done), None)
+        if not any(phrase in flat for phrase in dict(PAGES)[page]):
+            time.sleep(3)
+            continue
+        once(page, screen)
+        if page == 'welcome':
             # White on green isn't read. It's right below the sentence.
             line = screen.find('This program will ask you')
-            words_ = [w for w in line.line]
-            vm.click((min(w.left for w in words_) + max(w.right for w in words_)) / 2, line.y + 66, "Let's go!, below the sentence")
+            vm.click((min(w.left for w in line.line) + max(w.right for w in line.line)) / 2, line.y + 66, "Let's go!, below the sentence")
             vm.move(640, 795)
             time.sleep(3)
-        elif 'what language' in flat and once('language', screen):
-            go_on(vm, screen)
-        elif 'where are you' in flat and once('timezone', screen):
-            go_on(vm, screen)
-        elif 'keyboard layout' in flat and once('keyboard', screen):
-            go_on(vm, screen)
-        elif 'who are you' in flat and once('user', screen):
+        elif page == 'user':
             user(vm, screen)
-        elif 'manual partitioning' in flat and once('type', screen):
+        elif page == 'type':
             vm.click_on(screen.find('Manual Partitioning'), 'Manual Partitioning')
             go_on(vm, vm.look('type-chosen'))
-        elif 'format as' in flat or 'mount point' in flat and 'gparted' in flat or 'launch gparted' in flat or 'click edit' in flat:
-            if once('partitions', screen):
-                partitions(vm, screen, state)
-        elif 'anything else to set up' in flat and once('advanced', screen):
-            go_on(vm, screen)
-        elif 'check that everything' in flat and once('summary', screen):
+        elif page == 'partitions':
+            partitions(vm, screen, state)
+        elif page == 'summary':
             # Its last lines can be below the window.
             button(vm, 640, 400, 'the summary', times=1)
             for _ in range(15):
@@ -171,7 +181,7 @@ def drive(vm, state):
             note('Its end: ' + words(end))
             go_on(vm, end, 'Install')
         else:
-            time.sleep(3)
+            go_on(vm, screen)
     raise RuntimeError('The installer did not finish in time.')
 
 
