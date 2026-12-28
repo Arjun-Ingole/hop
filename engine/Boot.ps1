@@ -96,6 +96,14 @@ function Get-LinuxBootNumbers {
 
 function Get-BootEntries { [Hop.Firmware]::ListEntries() }
 
+# A startup entry for a file on this partition. Returns its number.
+function New-BootEntry([string]$Name, $Partition, [string]$Path) {
+    $sector = (Get-Disk -Number $Partition.DiskNumber).LogicalSectorSize
+    [Hop.Firmware]::CreateBootEntry($Name, $Partition.PartitionNumber, [int64]($Partition.Offset / $sector), [int64]($Partition.Size / $sector), $Partition.Guid, $Path)
+}
+
+function Get-BootOnce { [Hop.Firmware]::BootNext() }
+
 function Remove-FirmwareEntry([int]$Number) { [Hop.Firmware]::DeleteBootEntry($Number) }
 
 # Looks on every disk: Windows on a second drive often starts from the first drive's EFI partition.

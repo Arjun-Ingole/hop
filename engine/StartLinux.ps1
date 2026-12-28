@@ -135,13 +135,11 @@ function Start-Linux([string]$Selection) {
     [void](Suspend-BitLockerForSetup)
     $number = $start.Number
     if ($null -eq $number) {
-        $sector = (Get-Disk -Number $start.Partition.DiskNumber).LogicalSectorSize
-        $number = [Hop.Firmware]::CreateBootEntry($start.Name, $start.Partition.PartitionNumber,
-            [int64]($start.Partition.Offset / $sector), [int64]($start.Partition.Size / $sector), $start.Partition.Guid, $start.Path)
+        $number = New-BootEntry $start.Name $start.Partition $start.Path
         Write-Log ('Added startup entry Boot{0:X4} for {1}, which was missing: {2}.' -f $number, $start.Name, $start.Path)
     }
     Set-BootOnce $number
-    if ([Hop.Firmware]::BootNext() -ne $number) {
+    if ((Get-BootOnce) -ne $number) {
         try { Clear-BootOnce } catch { Write-Log "Could not forget the one-time start: $($_.Exception.Message)" }
         throw "This PC's firmware didn't keep hop's request to start $($start.Name). Restart and keep tapping $(Get-BootMenuKey) as the PC powers on, then choose it."
     }
