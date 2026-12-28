@@ -10,12 +10,13 @@ namespace Hop
 
         /// <summary>
         /// A second link on the first screen, when there's something to clear and room to say so. Startup files
-        /// come first: they can stop the next install, and old downloads only take space.
+        /// come first: they can stop the next install. Then starting the Linux that's here, and old downloads only take space.
         /// </summary>
         void OfferLeftovers()
         {
             if (startup.StartupToRestore != null) FooterSecondLink("Put startup files back", ShowRestoreStartup);
             else if (startup.OldStartup != null) FooterSecondLink(startup.OldStartup.Amount > 0 ? $"Clear old startup files ({startup.OldStartup.Amount:0} MB)" : "Clear old startup entries", ShowOldStartup);
+            else if (startup.OtherGB > 0) FooterSecondLink("Start Linux", () => _ = ShowStartLinuxAsync(ShowChoose));
             else if (startup.OldDownloads != null) FooterSecondLink($"Delete old downloads ({startup.OldDownloads.Amount:0.#} GB)", () => ShowOldDownloads(ShowChoose));
             else return;
             // A long link beside a long button. The other link's own job can be done first, and this comes back after it.

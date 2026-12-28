@@ -94,7 +94,7 @@ namespace Hop
         Task RestartIntoBiosAsync() => RestartAsync(engine.RestartIntoFirmwareAsync, "Restart yourself and tap Delete, F2 or F10 while the PC starts.");
 
         /// <summary>Windows closes hop as it restarts. If that's cancelled, the buttons have to come back.</summary>
-        async Task RestartAsync(Func<Task> restart, string doItYourself, bool setsNextStart = true)
+        async Task RestartAsync(Func<Task> restart, string doItYourself, bool setsNextStart = true, string opens = "the installer")
         {
             int shown = screen;
             primary.Enabled = secondary.Enabled = footerLink.Enabled = false;
@@ -105,7 +105,7 @@ namespace Hop
                 await Task.Delay(RoomRestartWaitSeconds * 1000);
                 problem = "This PC didn't restart. Something stopped Windows restarting. Save your work and try again.";
                 // What hop set for the next start is still set, whoever restarts the PC next.
-                if (setsNextStart) problem += " Until then, the next restart opens the installer, whenever it happens.";
+                if (setsNextStart) problem += $" Until then, the next restart opens {opens}, whenever it happens.";
             }
             catch (Exception ex) { problem = Describe(ex); }
             if (shown != screen) return;
@@ -129,7 +129,7 @@ namespace Hop
             {
                 new[] { new Run { Text = prepared.Name, Color = Ink, Logo = Logo(prepared.Logo) }, Run.Gray("is installed.") },
             }, "hop's installer is still on the disk and isn't needed any more. Remove it to free its space. Linux and Windows stay. If you choose Later, open hop again to remove it.", Secondary, null, 0);
-            Footer(null, null, "Remove the installer", () => RemoveChanges(true), "Later", Close);
+            Footer("Start Linux", () => _ = ShowStartLinuxAsync(ShowInstalled), "Remove the installer", () => RemoveChanges(true), "Later", Close);
         }
 
         /// <summary>A partition can come from an install that failed, and a good install can lose its startup entry, so hop doesn't guess.</summary>
@@ -138,8 +138,9 @@ namespace Hop
             Arrange(new[]
             {
                 new[] { new Run { Text = prepared.Name, Color = Ink, Logo = Logo(prepared.Logo) }, Run.Gray("may not be finished.") },
-            }, "hop found a new Linux partition, but no startup entry for it. If the installer finished, choose Remove the installer. If it didn't, click Try again.", Secondary, null, 0);
+            }, "hop found a new Linux partition, but no startup entry for it. Some PCs drop it. If the installer finished, choose Start Linux to open it, or Remove the installer. If it didn't finish, click Try again.", Secondary, null, 0);
             Footer("Undo changes", () => ShowUndo(ShowUnsure), "Try again", () => _ = RestartIntoInstallerAsync(), "Remove the installer", () => RemoveChanges(true), Secondary);
+            FooterSecondLink("Start Linux", () => _ = ShowStartLinuxAsync(ShowUnsure));
         }
 
         // --- Undo ----------------------------------------------------------------------------
@@ -192,6 +193,8 @@ namespace Hop
             Arrange(new[] { title }, result, Secondary, null, 0);
             if (downloads != null) Footer("Start over", ShowChoose, "Delete downloads", () => ShowOldDownloads(() => _ = ShowRemovedAsync(installerOnly, letter, before, iso)), "Close", Close);
             else Footer("Start over", ShowChoose, "Close", Close);
+            // The first thing to do with a Linux that's set up, and on some PCs the only way in.
+            if (engine.KeptForLinux && startup.OtherGB > 0) FooterSecondLink("Start Linux", () => _ = ShowStartLinuxAsync(ShowChoose));
         }
 
         void ShowBlocked(string message)
