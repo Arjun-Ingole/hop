@@ -20,6 +20,8 @@
 
 All three Linux Mint 27 editions were installed and started in a virtual PC, with their real installer. Start Linux was tested on Windows 11 in a virtual PC, with a stand-in for Linux's boot loader, not on that Acer. Nobody has reported trying either on a real PC yet.
 
+## 0.3.9 - 2026-12-27
+
 
 
 ### Added
