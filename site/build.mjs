@@ -110,8 +110,8 @@ function catalogFlags(text) {
     const id = kind === 'MintEdition' ? `mint-${name}` : name;
     const own = Object.fromEntries(keys(from, to).filter(k => FLAGS.includes(k.key)).map(k => [k.key, k]));
 
-    // What the helpers it calls add, which only Get-UbiquityRoute may do.
-    let ubiquity = false;
+    // What the helpers it calls add, which only Get-UbiquityRoute may do, and New-MintEdition with its Steps.
+    let ubiquity = false, helperSteps = false;
     const seen = new Set(), calls = [{ from, to }];
     while (calls.length) {
       const where = calls.pop();
@@ -126,13 +126,14 @@ function catalogFlags(text) {
           continue;
         }
         const b = body(helper);
-        const sets = FLAGS.filter(f => new RegExp(`[{;\\s]${f}\\s*=(?!=)`).test(code.slice(b.from, b.to)));
+        let sets = FLAGS.filter(f => new RegExp(`[{;\\s]${f}\\s*=(?!=)`).test(code.slice(b.from, b.to)));
+        if (helper === 'New-MintEdition' && sets.includes('Steps')) { helperSteps = true; sets = sets.filter(f => f !== 'Steps'); }
         if (sets.length) fail(`${helper} sets ${sets.join(', ')}`);
         calls.push(b);
       }
     }
 
-    let refused = false, steps = ubiquity;
+    let refused = false, steps = ubiquity || helperSteps;
     if (ubiquity) refused = !list(routeList).includes(id), steps = !refused;
     if (own.Refused) {
       const v = own.Refused.value, m = v.match(/^\$\(if \('([\w-]+)' -notin \$(\w+)\)/);

@@ -4,9 +4,20 @@
 
 ### Changed
 
-- hop's shrink tool can see the eMMC storage of older Atom and Celeron laptops, and shows how far it has got while it shrinks. This comes with the next shrink image, shrink-2: 0.3.9 still uses shrink-1, which was tested end to end.
+- hop's shrink tool can see the eMMC storage of older Atom and Celeron laptops, and shows how far it has got while it shrinks. This comes with the next shrink image, shrink-2: 0.3.10 still uses shrink-1, which was tested end to end.
 
-## 0.3.9 - 2026-12-27
+## 0.3.10 - 2026-12-28
+
+### Added
+
+- **Linux Mint 27**, in Cinnamon, MATE and Xfce. It came out with an installer of its own, which leaves out the disk it was started from, and that's the one Windows is on. hop moves what it looks at out of the way as the live system starts, and has the steps for the new installer. 0.3.9 downloaded Mint 27 but still showed the steps for the old one. Your own ISO of an older Mint keeps the steps that fit it, and a Mint release hop hasn't tried is no longer picked up by itself.
+- **Start Linux**, for a PC that only starts Windows after Linux is installed (issue #41). Some firmware, an Acer's among it, drops startup entries it didn't make. hop finds Linux's boot loader on the disk, adds the entry back if it's missing, and restarts into Linux once. What the PC starts by default stays as it is. If the PC opens Windows again, it says what to try, including an Acer's own setting for trusting a boot file.
+
+### Fixed
+
+- **A download over a slow or shaky connection no longer starts over** (issue #45). Each connection had to bring in a whole 8 to 32 MB piece without a break, or begin that piece again, and after a few tries everything went to the slower way, whose unfinished file hop then deleted. Now a dropped connection goes on from the byte it got to, hop waits up to four minutes for the internet to come back, and an unfinished file is always kept. Only one that's bigger than it should be is thrown away.
+
+
 
 ### Added
 

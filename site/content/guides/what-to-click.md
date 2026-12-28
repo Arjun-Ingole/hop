@@ -36,7 +36,20 @@ hop has already made two partitions for these.
 3. Click the 1 GB partition named **LINUXBOOT**. Use it as Boot (/boot/efi) and format it as FAT32.
 4. Leave everything else alone and click **Install**.
 
-## Linux Mint and Zorin OS
+## Linux Mint
+
+These are for Linux Mint 27. For an older Mint's ISO, follow [Zorin OS](#zorin-os) below: it has the same installer.
+
+1. On the desktop, open **Install Linux Mint** and click **Let's go!**. Pick your language, time zone and keyboard, then make your account.
+2. At **Installation Type**, choose **Manual Partitioning** and click **Next**.
+3. Right-click the big partition hop made and choose **Assign to /**. hop tells you its size.
+4. Leave **/boot/efi** where it is, on Windows' small **EFI System Partition**. It isn't formatted.
+5. Click **Next**, and **Next** again on **Advanced options**.
+6. Check the **Summary** formats only that one partition, then click **Install**.
+
+Don't choose **Automated Installation**: it erases the whole disk, Windows too.
+
+## Zorin OS
 
 1. Pick your language and keyboard, then click **Continue** until **Installation type**.
 2. It says it can't create, delete or resize partitions here. That's expected: hop already made one.

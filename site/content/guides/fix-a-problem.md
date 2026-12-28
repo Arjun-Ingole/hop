@@ -58,6 +58,14 @@ Files from an earlier Linux usually fill it. Click **Clear old startup files**. 
 
 A Linux installer or a partition tool marked it as the wrong kind. Click **Repair**. Nothing on it changes.
 
+## Linux is installed, but the PC only starts Windows
+
+Open hop and click **Start Linux**. [Living with two systems](guides/after-install/#the-pc-only-starts-windows)
+
+## The download keeps stopping
+
+hop waits for the connection and carries on by itself. If it gives up, click **Install** again: it keeps what it has and goes on from there.
+
 ## Windows isn't in the Linux menu
 
 Use your boot menu key for now, then fix the menu from Linux. [Living with two systems](guides/after-install/#windows-isnt-in-the-linux-menu)
