@@ -88,33 +88,38 @@ def open_installer(vm):
 
 
 def go_on(vm, screen, label='Next'):
-    """Quit, Back and Next are in the bottom right corner, in that order. White on green isn't always read, but it's the last
-    one, and the window is always in the same place."""
-    corner = dict(exact=True, region=(0.3, 0.8, 0.85, 0.95))
-    seen = screen.find(label, pick='right', **corner)
-    quit_ = screen.find('Quit', pick='right', **corner)
-    if seen:
-        vm.click_on(seen, label)
-    elif quit_ and quit_.x < 930:
-        vm.click(970, quit_.y, f'the last button, for {label}')
-    else:
-        raise RuntimeError(f'No {label} or Quit where they should be:\n{screen.text()}')
+    """Next, or Install, is the last button in the window's corner. White on green isn't always read, and the window is always
+    in the same place."""
+    dx, dy = corner(screen) or (0, 0)
+    vm.click(970 + dx, 702 + dy, label)
     # So the pointer doesn't cover what's read next.
     vm.move(640, 795)
     time.sleep(3)
 
 
-PAGES = (
-    ('welcome', ('this program will ask you',)),
-    ('language', ('what language', 'formats united', 'francais', 'filipino')),
-    ('timezone', ('where are you', 'timezone', 'region')),
-    ('keyboard', ('keyboard layout', 'keyboard model', 'type here to test')),
-    ('user', ('who are you', 'pick a username', 'choose a password')),
-    ('type', ('manual partitioning',)),
-    ('partitions', ('gparted', 'select partitions and click')),
-    ('advanced', ('advanced options', 'grub boot menu', 'anything else to set up', 'suit most computers')),
-    ('summary', ('check that everything', 'filesystem operations', 'user settings', 'system settings')),
-)
+PAGES = ('language', 'timezone', 'keyboard', 'user', 'type', 'partitions', 'advanced', 'summary')
+
+
+def corner(screen):
+    """How far the window is from where it was on Cinnamon, by its title. The other editions' panels move it."""
+    title = min((m for m in screen.find_all('Installer', exact=True) if 400 < m.x < 900 and m.y < 200), key=lambda m: m.y, default=None)
+    return (title.x - 639, title.y - 57) if title else None
+
+
+def page_of(screen):
+    """Which page it's on, from the row of dots at its top right: one more is in colour on each. Words on some aren't read."""
+    from PIL import Image
+    moved = corner(screen)
+    if not moved:
+        return None
+    image = Image.open(screen.path).convert('RGB')
+    filled = 0
+    for i in range(8):
+        pixel = image.getpixel((int(833 + 24 * i + moved[0]), int(113 + moved[1])))
+        if max(pixel) - min(pixel) < 60:
+            break
+        filled += 1
+    return PAGES[filled - 1] if filled else None
 
 
 def drive(vm, state):
@@ -149,9 +154,8 @@ def drive(vm, state):
         if 'summary' in done:
             time.sleep(12)
             continue
-        # The pages come in this order, and one misread sentence mustn't stop it, so each has several phrases.
-        page = next((name for name, _ in PAGES if name not in done), None)
-        if not any(phrase in flat for phrase in dict(PAGES)[page]):
+        page = 'welcome' if 'this program will ask you' in flat else page_of(screen)
+        if not page or page in done:
             time.sleep(3)
             continue
         once(page, screen)

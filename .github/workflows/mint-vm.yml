@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distro: ${{ fromJSON(inputs.distros || '["mint-cinnamon"]') }}
+        distro: ${{ fromJSON(inputs.distros || '["mint-cinnamon", "mint-mate", "mint-xfce"]') }}
     steps:
       - uses: actions/checkout@v7
 
