@@ -382,6 +382,24 @@ checksum, a 100 MB EFI partition, 6 GB of memory and Secure Boot off. Its instal
 
 Not covered: that Acer itself, a real Windows on the same disk, and a real PC.
 
+## Linux Mint 27 next to Windows, in a virtual PC
+
+[52249337795](https://github.com/Arjun-Ingole/hop/actions/runs/52249337795), with `tools/vm/mint/mintvm.py`: the real Cinnamon, MATE and Xfce ISOs by their
+checksums, a 100 MB EFI partition, 6 GB of memory and Secure Boot off. Mint's own `live-installer` was clicked as the steps say.
+
+- **It sees the disk.** Its log says `Live device: None`, and `/cdrom` isn't a mount point, with its folders still there.
+- **It installs** in about four minutes and 10 GB. Its list shows `LINUXROOT` as `Unknown`, 41.9 GB for hop's 40. It gave `/boot/efi` to Windows' EFI
+  partition by itself, and its summary formats only `LINUXROOT`.
+- **It starts.** The firmware started its entry, `Ubuntu`, from `\EFI\ubuntu`, to its login screen, and again once `HOPINSTALL` was removed as Windows
+  removes it. Its menu lists Windows Boot Manager. Nobody logged in.
+- **Windows' side stayed as it was:** the stand-in C:, the reserved and recovery partitions and `HOPINSTALL` byte for byte, and Windows' own files on the EFI
+  partition. As Mint 22 does, it replaced the fallback loader `\EFI\Boot\bootx64.efi`.
+
+Not covered: Secure Boot on, a real Windows on the same disk, home encryption, and a real PC.
+
+**Omarchy 4.6.3** was tried next to Windows in [52239933107](https://github.com/Arjun-Ingole/hop/actions/runs/52239933107), and didn't finish installing with 4 GB, 8 GB or
+encryption. Its root image is now `omarchy-root.sfs`. hop stays on 4.5.0.
+
 ## Start Linux, on Windows 11 in a virtual PC
 
 [52246374202](https://github.com/Arjun-Ingole/hop/actions/runs/52246374202), scenario `startlinux`, with Secure Boot on. For issue #41: a Linux partition

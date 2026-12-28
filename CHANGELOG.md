@@ -16,6 +16,9 @@
 ### Fixed
 
 - **A download over a slow or shaky connection no longer starts over** (issue #45). Each connection had to bring in a whole 8 to 32 MB piece without a break, or begin that piece again, and after a few tries everything went to the slower way, whose unfinished file hop then deleted. Now a dropped connection goes on from the byte it got to, hop waits up to four minutes for the internet to come back, and an unfinished file is always kept. Only one that's bigger than it should be is thrown away.
+- An ISO of Omarchy 4.6 is refused on a second disk, as 4.5 is. hop still downloads 4.5.0, because 4.6.3 didn't finish installing when it was tried.
+
+All three Linux Mint 27 editions were installed and started in a virtual PC, with their real installer. Start Linux was tested on Windows 11 in a virtual PC, with a stand-in for Linux's boot loader, not on that Acer. Nobody has reported trying either on a real PC yet.
 
 
 
