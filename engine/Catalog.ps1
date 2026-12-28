@@ -112,7 +112,7 @@ $MintSteps = @(
 function New-MintEdition([string]$Edition, [string]$Name, [string]$Note) {
     New-Entry "mint-$Edition" $Name $Note 'the Linux Mint mirror at kernel.org' '#69B53F' 'mint' ((Get-MintBoot) + @{
         Kind = 'mint'; Edition = $Edition; Manual = 'Manual Partitioning'; Strategy = 'prepared'; Mode = 'Manual Partitioning'; Steps = $MintSteps
-        Notes = @("Afterwards this PC starts $Name first. Its menu lists **Windows Boot Manager**, and Windows stays in your PC's boot menu too.") })
+        Notes = @("Afterwards this PC starts $Name first. Its menu lists **Windows Boot Manager**, and Windows stays in your PC's boot menu too. The installer also replaces the fallback loader **\EFI\Boot\bootx64.efi** on Windows' EFI partition. Windows' own files there aren't touched.") })
 }
 
 # Mint before 27, which someone can still have the ISO of, installs with Ubiquity.
