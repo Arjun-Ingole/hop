@@ -180,6 +180,7 @@ function Get-ArchisoBoot([string[]]$Configs) {
 # checks. It all goes in one edit, because Register-Installer runs them again. Nothing is copied to memory: 4.0.6 installed
 # with 8 GB, and 4.5.0-rc3 with 4 GB.
 $OmarchyRootImage = 'arch\x86_64\omarchy-root.img.zst'   # what 4.5's installer unpacks, which 4.0 didn't have
+$OmarchyRootImage46 = 'arch\x86_64\omarchy-root.sfs'   # the same from 4.6, which hop hasn't seen install yet
 
 # One command each, run in this order as the live system starts, and the rest skipped if one fails. GRUB escapes
 # quotes inside quotes, so no shell.
@@ -398,7 +399,7 @@ function Get-Catalog {
             # It always makes its own EFI partition, in the largest free space on the disk it's given, which isn't always hop's.
             # Seen with 4.0.6 only.
             SecondDisk = @{
-                UntriedFile = $OmarchyRootImage; OwnIsoOnly = $true
+                UntriedFile = @($OmarchyRootImage, $OmarchyRootImage46); OwnIsoOnly = $true
                 Steps = @(
                     'Press **Return** to start, then choose your keyboard.'
                     'Make your account. Your password also unlocks the disk if Omarchy encrypts it. Name, email and hostname can be left empty.'

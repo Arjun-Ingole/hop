@@ -140,7 +140,7 @@ function Assert-IsoTriedThere($Distro, $Iso, [switch]$FullDisk, [switch]$SecondD
         $file = $Distro.SecondDisk.UntriedFile
         $reason = "hop hasn't tried this version of $($Distro.Name) on a second disk, so it can't say it would work. Nothing has been changed. Choose a drive on the disk Windows is on."
     } else { return }
-    if ($file -and (Test-Path -LiteralPath (Join-Path "$($Iso.Letter):\" $file))) { throw $reason }
+    foreach ($name in @($file | Where-Object { $_ })) { if (Test-Path -LiteralPath (Join-Path "$($Iso.Letter):\" $name)) { throw $reason } }
 }
 
 # Someone's own ISO whose name doesn't say which system it is, such as mint.iso, by what's on it. Only what says so
