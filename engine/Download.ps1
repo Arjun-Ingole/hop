@@ -5,9 +5,9 @@ $OmarchyTried = @('4.0.*', '4.5.0-rc3', '4.5.0')
 # The newest of those, which omarchy.org keeps, for when it offers one hop hasn't tried yet.
 $OmarchyKnown = @{ Version = '4.5.0'; Url = 'https://iso.omarchy.org/omarchy-4.5.0-x86.iso'; Sha256 = '5d6288bc57f96f6231719830457582c846a2291985201c36a9a7d1216978b00f' }
 
-# Linux Mint 27 replaced its installer with one that leaves out the drive it was started from, which is where Windows is.
-# These are the versions with the installer hop's steps are for.
-$MintTried = '27'
+# The Linux Mint releases seen installing next to Windows. 27 came with a new installer, and hop went on giving the steps for
+# the old one until someone tried it (issue #45), so a new release waits here until it's been tried.
+$MintTried = @('27', '27.*')
 
 function Get-WebText([string]$Url, [int]$Seconds = 60, [int]$Attempts = 3) {
     for ($attempt = 1; ; $attempt++) {
@@ -76,12 +76,19 @@ function Resolve-Download($Distro) {
             $base = 'https://mirrors.edge.kernel.org/linuxmint/stable/'
             $versions = [regex]::Matches((Get-WebText $base), 'href="(\d+(?:\.\d+)?)/"') |
                 ForEach-Object { $_.Groups[1].Value } |
-                Where-Object { $_ -like $MintTried } |
                 Sort-Object { ConvertTo-Version $_ } -Descending
+            $untried = $null
             foreach ($v in $versions) {
+                if (-not @($MintTried | Where-Object { $v -like $_ }).Count) { if (-not $untried) { $untried = $v }; continue }
                 try { $sums = Get-WebText "$base$v/sha256sum.txt" } catch { continue }
                 $m = [regex]::Match($sums, "(?m)^([0-9a-fA-F]{64}) \*?(linuxmint-[\d.]+-$($Distro.Edition)-64bit\.iso)")
-                if ($m.Success) { return New-Download "$base$v/$($m.Groups[2].Value)" $m.Groups[1].Value 0 }
+                if (-not $m.Success) { continue }
+                $download = New-Download "$base$v/$($m.Groups[2].Value)" $m.Groups[1].Value 0
+                if ($untried -and (ConvertTo-Version $untried) -gt (ConvertTo-Version $v)) {
+                    Write-Log "Linux Mint $untried is out, which hop hasn't tried, so it gets $v."
+                    $download | Add-Member Untried $untried
+                }
+                return $download
             }
             throw 'Could not find the Linux Mint ISO on the mirror.'
         }

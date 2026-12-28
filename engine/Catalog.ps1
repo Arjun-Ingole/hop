@@ -32,7 +32,7 @@ function Get-CasperBoot {
 # hop's own partition gets round that: its manual screen can still use an existing one. So those seen to the end, by id, use
 # Strategy 'prepared' and these steps. {ROOTMB} is that partition's size in the MB it shows. Its loader goes on the existing
 # EFI partition by itself, and hop's 1 GB LINUXBOOT is left alone. A second disk hasn't been seen to the end, so it's refused.
-$UbiquityProven = @('mint-cinnamon', 'mint-mate', 'mint-xfce', 'zorin')
+$UbiquityProven = @('mint-cinnamon-22', 'mint-mate-22', 'mint-xfce-22', 'zorin')
 
 function Get-UbiquityRoute([string]$Id, [string]$Name) {
     if ($Id -notin $UbiquityProven) { return @{ Refused = (Get-UbiquityRefusal $Name) } }
@@ -103,11 +103,11 @@ function Get-MintBoot {
 $MintSteps = @(
     'On the desktop, open **Install Linux Mint**. Pick your language, time zone and keyboard, then make your account.'
     'At **Installation Type**, choose **Manual Partitioning** and click **Next**.'
-    'In the list, right-click the partition of about **{ROOTGB10} GB** and choose **Assign to /**. It will be formatted as **ext4**.'
+    'In the list, right-click the partition of about **{ROOTGB10} GB**, which hop made from the {GB} GB it set aside, and choose **Assign to /**. It will be formatted as **ext4**.'
     "Leave **/boot/efi** where it is, on Windows' small **EFI System Partition**. The installer picks it by itself, and doesn't format it."
     'Click **Next**, and **Next** again on **Advanced options**.'
     'Check that the **Summary** formats only that one partition, then click **Install**.'
-    "Don't assign or format any other partition, including the 1 GB one next to it.")
+    "Don't choose **Automated Installation**: it erases the whole disk, Windows too. And don't assign or format any other partition, including the 1 GB one next to it.")
 
 function New-MintEdition([string]$Edition, [string]$Name, [string]$Note) {
     New-Entry "mint-$Edition" $Name $Note 'the Linux Mint mirror at kernel.org' '#69B53F' 'mint' ((Get-MintBoot) + @{
@@ -117,7 +117,7 @@ function New-MintEdition([string]$Edition, [string]$Name, [string]$Note) {
 
 # Mint before 27, which someone can still have the ISO of, installs with Ubiquity.
 function New-OlderMintEdition([string]$Edition, [string]$Name) {
-    New-Entry "mint-$Edition-22" $Name '' 'the Linux Mint mirror at kernel.org' '#69B53F' 'mint' ((Get-CasperBoot) + (Get-UbiquityRoute "mint-$Edition" $Name) + @{
+    New-Entry "mint-$Edition-22" $Name '' 'the Linux Mint mirror at kernel.org' '#69B53F' 'mint' ((Get-CasperBoot) + (Get-UbiquityRoute "mint-$Edition-22" $Name) + @{
         Kind = 'mint'; Edition = $Edition; Alongside = 'Install Linux Mint alongside Windows Boot Manager'; Manual = 'Something else' })
 }
 
@@ -461,7 +461,7 @@ function Get-KnownIso([string]$IsoPath) {
         '^Ultramarine-' { return 'ultramarine' }
         '^debian-live-' { return 'debian' }
         # Their installer can't make partitions on the disk it starts from, so they need hop's own partition.
-        '^linuxmint-.*-(cinnamon|mate|xfce)-' { return "mint-$($Matches[1].ToLowerInvariant())" }
+        '^linuxmint-(\d+).*-(cinnamon|mate|xfce)-' { return "mint-$($Matches[2].ToLowerInvariant())$(if ([int]$Matches[1] -lt 27) { '-22' })" }
         '^Zorin-OS-' { return 'zorin' }
         '^elementaryos-' { return 'elementary' }
         '^pop-os_' { return 'pop' }
@@ -476,9 +476,16 @@ function Get-KnownIso([string]$IsoPath) {
 function Get-Distro([string]$Id, [string]$IsoPath) {
     if ($Id -eq 'custom') {
         $known = Get-KnownIso $IsoPath
-        if ($known) { return Get-Catalog | Where-Object Id -eq $known }
+        if ($known) { return Get-Distro $known '' }
         return New-Entry 'custom' ([IO.Path]::GetFileNameWithoutExtension($IsoPath)) '' '' '#1D1D1F' '' ((Get-CasperBoot) + @{
             Alongside = 'Install ... alongside Windows'; Manual = 'Manual installation' })
     }
-    Get-Catalog | Where-Object Id -eq $Id
+    @(Get-Catalog) + @(Get-OlderCatalog) | Where-Object Id -eq $Id
+}
+
+# What hop doesn't list or download any more, but someone can have the ISO of, or an installer prepared from.
+function Get-OlderCatalog {
+    New-OlderMintEdition 'cinnamon' 'Linux Mint'
+    New-OlderMintEdition 'mate' 'Linux Mint MATE'
+    New-OlderMintEdition 'xfce' 'Linux Mint Xfce'
 }

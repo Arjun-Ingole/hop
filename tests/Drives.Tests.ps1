@@ -657,7 +657,7 @@ Describe 'Get-Steps by where Linux goes' {
         $text | Should -BeLike '*Fast Boot*'
     }
     It 'tells Mint''s users to leave the boot loader list, since it always uses the first EFI partition' {
-        $mint = Get-Catalog | Where-Object Id -eq 'mint-mate'
+        $mint = Get-Distro 'mint-mate-22' ''
         $mint.Steps = $null; $mint.Strategy = 'freespace'
         $result = Get-Steps $mint 60 $second
         $text = ($result.Steps + $result.Notes) -join ' '

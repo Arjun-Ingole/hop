@@ -94,10 +94,20 @@ Describe 'Resolve-Download' {
         { Resolve-Download (Get-Catalog | Where-Object Id -eq 'ubuntu') } | Should -Throw '*Could not find*'
     }
     It 'skips a Mint version that has no ISO yet' {
-        Mock Get-WebText { 'href="22.3/" href="23/"' } -ParameterFilter { $Url -like '*/stable/' }
-        Mock Get-WebText { throw 'not there' } -ParameterFilter { $Url -like '*/23/*' }
-        Mock Get-WebText { "$hash *linuxmint-22.3-cinnamon-64bit.iso`n" } -ParameterFilter { $Url -like '*/22.3/*' }
-        (Resolve-Download (Get-Catalog | Where-Object Id -eq 'mint-cinnamon')).FileName | Should -Be 'linuxmint-22.3-cinnamon-64bit.iso'
+        Mock Get-WebText { 'href="27/" href="27.1/"' } -ParameterFilter { $Url -like '*/stable/' }
+        Mock Get-WebText { throw 'not there' } -ParameterFilter { $Url -like '*/27.1/*' }
+        Mock Get-WebText { "$hash *linuxmint-27-cinnamon-64bit.iso`n" } -ParameterFilter { $Url -like '*/27/*' }
+        $download = Resolve-Download (Get-Catalog | Where-Object Id -eq 'mint-cinnamon')
+        $download.FileName | Should -Be 'linuxmint-27-cinnamon-64bit.iso'
+        $download.Untried | Should -BeNullOrEmpty
+    }
+    It 'leaves a Mint release nobody has tried alone, and says so to whoever checks' {
+        Mock Get-WebText { 'href="22.3/" href="27/" href="28/"' } -ParameterFilter { $Url -like '*/stable/' }
+        Mock Get-WebText { "$hash *linuxmint-28-xfce-64bit.iso`n" } -ParameterFilter { $Url -like '*/28/*' }
+        Mock Get-WebText { "$hash *linuxmint-27-xfce-64bit.iso`n" } -ParameterFilter { $Url -like '*/27/*' }
+        $download = Resolve-Download (Get-Catalog | Where-Object Id -eq 'mint-xfce')
+        $download.FileName | Should -Be 'linuxmint-27-xfce-64bit.iso'
+        $download.Untried | Should -Be '28'
     }
     It 'reads the elementary link from the site, with no checksum' {
         Mock Get-WebText { '<a href="https://dl.elementaryos.org/release/8.0/elementaryos-8.0-stable-amd64.20250101.iso?token=x">' }
@@ -859,7 +869,7 @@ menuentry "Omarchy (x86_64, ${archiso_platform})" --id 'archlinux' {
 
 Describe 'Boot config' {
     BeforeAll {
-        function Get-CatalogEntry([string]$Id) { Get-Catalog | Where-Object Id -eq $Id }
+        function Get-CatalogEntry([string]$Id) { Get-Distro $Id '' }
         function Get-Edited([string]$Id, [string]$Text) { Get-EditedBootConfig (Get-CatalogEntry $Id) $Text }
     }
     BeforeEach {
@@ -937,7 +947,7 @@ Describe 'Boot config' {
     It 'tells casper not to take the space, before anything the installed system would copy' -ForEach @(
         @{ id = 'ubuntu'; line = '    linux  /casper/vmlinuz  --- quiet splash'; want = '    linux  /casper/vmlinuz nopersistent  --- quiet splash' }
         @{ id = 'zorin'; line = "`tlinux /casper/vmlinuz maybe-ubiquity quiet splash ---"; want = "`tlinux /casper/vmlinuz nopersistent maybe-ubiquity quiet splash ---" }
-        @{ id = 'mint-cinnamon'; line = "`tlinux`t/casper/vmlinuz  boot=casper uuid=6e72f523 username=mint"; want = "`tlinux`t/casper/vmlinuz nopersistent  boot=casper uuid=6e72f523 username=mint" }
+        @{ id = 'mint-cinnamon-22'; line = "`tlinux`t/casper/vmlinuz  boot=casper uuid=6e72f523 username=mint"; want = "`tlinux`t/casper/vmlinuz nopersistent  boot=casper uuid=6e72f523 username=mint" }
         @{ id = 'elementary'; line = ' linux /casper/vmlinuz boot=casper maybe-ubiquity quiet splash'; want = ' linux /casper/vmlinuz nopersistent boot=casper maybe-ubiquity quiet splash' }
         @{ id = 'pop'; line = "`tlinux /casper_pop-os_24.04_amd64/vmlinuz.efi boot=casper live-media-path=/casper_pop-os_24.04_amd64"; want = "`tlinux /casper_pop-os_24.04_amd64/vmlinuz.efi nopersistent boot=casper live-media-path=/casper_pop-os_24.04_amd64" }
     ) {
@@ -1896,7 +1906,8 @@ Describe 'Your own copy of a system hop knows' {
         @{ file = 'Fedora-Workstation-Live-44.iso'; id = 'fedora' }, @{ file = 'Fedora-KDE-Desktop-Live-45-1.4.x86_64.iso'; id = 'fedora-kde' }, @{ file = 'nixos-graphical-26.11.3468.a70507a5bf7d-x86_64-linux.iso'; id = 'nixos' }, @{ file = 'debian-live-13.7.0-amd64-gnome.iso'; id = 'debian' }, @{ file = 'kali-linux-2026.4-installer-amd64.iso'; id = 'kali' }
     ) { (Get-Distro 'custom' "D:\isos\$file").Id | Should -Be $id }
     It 'gives someone''s own <file> the route its installer needs' -ForEach @(
-        @{ file = 'linuxmint-22.3-cinnamon-64bit.iso'; id = 'mint-cinnamon' }, @{ file = 'linuxmint-22.3-xfce-64bit.iso'; id = 'mint-xfce' },
+        @{ file = 'linuxmint-22.3-cinnamon-64bit.iso'; id = 'mint-cinnamon-22' }, @{ file = 'linuxmint-22.3-xfce-64bit.iso'; id = 'mint-xfce-22' },
+        @{ file = 'linuxmint-27-cinnamon-64bit.iso'; id = 'mint-cinnamon' }, @{ file = 'linuxmint-27-mate-64bit.iso'; id = 'mint-mate' },
         @{ file = 'Zorin-OS-18.1-Core-64-bit.iso'; id = 'zorin' }, @{ file = 'elementaryos-8.1-stable.20251201.iso'; id = 'elementary' },
         @{ file = 'pop-os_24.04_amd64_generic_12.iso'; id = 'pop' }, @{ file = 'lubuntu-26.04.1-desktop-amd64.iso'; id = 'lubuntu' },
         @{ file = 'ubuntu-unity-26.04-desktop-amd64.iso'; id = 'ubuntu-unity' }
@@ -2587,17 +2598,17 @@ Describe 'Assert-SystemFitsSpace' {
 }
 
 Describe 'Systems whose installer can''t use free space on its own disk' {
-    BeforeAll { $ubiquity = @('zorin', 'mint-cinnamon', 'mint-xfce', 'mint-mate') }
+    BeforeAll { $ubiquity = @('zorin', 'mint-cinnamon-22', 'mint-xfce-22', 'mint-mate-22') }
     It 'refuses every one not seen to the end, next to Windows and on a second disk, with the reason' {
         foreach ($id in $ubiquity | Where-Object { $_ -notin $UbiquityProven }) {
-            $distro = Get-Catalog | Where-Object Id -eq $id
+            $distro = Get-Distro $id ''
             { Assert-SystemFitsDrive $distro '' } | Should -Throw "*$($distro.Name)*won't make a partition on the disk it starts from*"
             { Assert-SystemFitsDrive $distro 'gap:{disk-1}:1048576' } | Should -Throw '*next to Windows or on a second disk*'
         }
     }
     It 'offers one seen to the end on the disk Windows is on, through hop''s own partition' {
         foreach ($id in $UbiquityProven) {
-            $distro = Get-Catalog | Where-Object Id -eq $id
+            $distro = Get-Distro $id ''
             $distro.Refused | Should -BeNullOrEmpty
             $distro.Strategy | Should -Be 'prepared'
             Mock Get-WindowsPartition { [pscustomobject]@{ DiskNumber = 0 } }
@@ -2609,16 +2620,34 @@ Describe 'Systems whose installer can''t use free space on its own disk' {
         Mock Get-WindowsPartition { [pscustomobject]@{ DiskNumber = 0 } }
         Mock Resolve-Target { [pscustomobject]@{ Partition = [pscustomobject]@{ DiskNumber = 1 } } }
         foreach ($id in $UbiquityProven) {
-            { Assert-SystemFitsDrive (Get-Catalog | Where-Object Id -eq $id) 'gap:{disk-1}:1048576' } | Should -Throw "hop hasn't got * to finish on a second disk yet*"
+            { Assert-SystemFitsDrive (Get-Distro $id '') 'gap:{disk-1}:1048576' } | Should -Throw "hop hasn't got * to finish on a second disk yet*"
         }
     }
     It 'gives the steps in the installer''s words, with the size it shows, and says what starts next' {
         foreach ($id in $UbiquityProven) {
-            $result = Get-Steps (Get-Catalog | Where-Object Id -eq $id) 60 ([pscustomobject]@{ OnWindowsDisk = $true })
+            $result = Get-Steps (Get-Distro $id '') 60 ([pscustomobject]@{ OnWindowsDisk = $true })
             ($result.Steps -join ' ') | Should -BeLike '*Installation type*63350 MB*Change...*Ext4 journaling file system*Format the partition*Mount point***/***Device for boot loader installation*Install Now*Continue*'
             ($result.Steps -join ' ') | Should -Not -Match '\{(GB|ROOTMB|DISK)\}'
             ($result.Notes -join ' ') | Should -BeLike '*starts*first*Windows Boot Manager*bootx64.efi*'
         }
+    }
+    It 'gives Mint 27 its own installer''s steps, and an older one the ones it had' {
+        $result = Get-Steps (Get-Distro 'mint-cinnamon' '') 60 ([pscustomobject]@{ OnWindowsDisk = $true })
+        ($result.Steps -join ' ') | Should -BeLike '*Install Linux Mint*Manual Partitioning*63.4 GB*Assign to /***ext4***/boot/efi*Summary*'
+        ($result.Steps -join ' ') | Should -Not -Match '\{(GB|ROOTGB10|DISK)\}'
+    }
+    It 'keeps the older steps for an installer an older hop put there' {
+        Get-StateDistro ([pscustomobject]@{ DistroId = 'mint-cinnamon'; Distro = 'Linux Mint'; IsoPath = 'C:/Users/a/Downloads/linuxmint-22.3-cinnamon-64bit.iso' }) | ForEach-Object Id | Should -Be 'mint-cinnamon-22'
+        Get-StateDistro ([pscustomobject]@{ DistroId = 'mint-cinnamon'; Distro = 'Linux Mint'; IsoPath = 'C:/Users/a/Downloads/linuxmint-27-cinnamon-64bit.iso' }) | ForEach-Object Id | Should -Be 'mint-cinnamon'
+        Get-StateDistro ([pscustomobject]@{ DistroId = 'mint-xfce'; Distro = 'Linux Mint Xfce'; IsoPath = 'C:\mint.iso' }) | ForEach-Object Id | Should -Be 'mint-xfce'
+    }
+    It 'moves the mount Mint 27''s installer hides the disk for, once, and before what the installed system copies' {
+        $boot = Get-MintBoot
+        $line = "`tlinux`t/casper/vmlinuz  boot=casper uuid=6e72f523 username=mint quiet splash --"
+        $edited = Get-EditedBootConfig ([pscustomobject]$boot) $line
+        $edited | Should -Match 'nopersistent "systemd\.run=/bin/sh /cdrom/boot/grub/hop-cdrom\.sh" .*systemd\.unit=graphical\.target.* boot=casper .* --$'
+        Get-EditedBootConfig ([pscustomobject]$boot) $edited | Should -Be $edited
+        $boot.BootFiles['boot/grub/hop-cdrom.sh'] | Should -Not -Match "`r"
     }
     It 'stops anything marked refused, wherever it was going, with its reason' {
         { Assert-SystemFitsDrive ([pscustomobject]@{ Name = 'Test'; Refused = 'Not this one.' }) '' } | Should -Throw 'Not this one.'
@@ -2630,7 +2659,7 @@ Describe 'Systems whose installer can''t use free space on its own disk' {
         $engine = New-Object Hop.Engine
         try {
             (@($engine.GetCatalog() | Where-Object Refused | ForEach-Object { $_.Id } | Sort-Object) -join ',') | Should -Be (@(@($ubiquity | Where-Object { $_ -notin $UbiquityProven }) + @('cachyos', 'debian', 'lubuntu', 'ubuntu-unity' | Where-Object { $_ -notin $CalamaresProven }) | Sort-Object) -join ',')
-            @($engine.GetCatalog() | Where-Object WindowsDiskOnly | ForEach-Object { $_.Id } | Sort-Object) | Should -Be @(@('cachyos', 'debian', 'fedora-kde', 'kali', 'nixos') + $UbiquityProven | Sort-Object)
+            @($engine.GetCatalog() | Where-Object WindowsDiskOnly | ForEach-Object { $_.Id } | Sort-Object) | Should -Be @('cachyos', 'debian', 'fedora-kde', 'kali', 'mint-cinnamon', 'mint-mate', 'mint-xfce', 'nixos', 'zorin')
         } finally { $engine.Dispose() }
     }
 }
@@ -3213,8 +3242,9 @@ Describe 'Someone''s own ISO, known by what''s on it' {
         }
     }
     It 'knows <id> from <what>' -ForEach @(
-        @{ id = 'mint-cinnamon'; what = 'Mint''s words and its desktop'; info = 'Linux Mint 22.2 "Zara" - Release amd64 20250901'; manifest = "cinnamon`t6.4`nnemo`t6.4" }
-        @{ id = 'mint-xfce'; what = 'Mint Xfce''s desktop'; info = 'Linux Mint 22.2 "Zara" - Release amd64'; manifest = "xfce4-session`t4.18" }
+        @{ id = 'mint-cinnamon-22'; what = 'an older Mint''s words and its desktop'; info = 'Linux Mint 22.2 "Zara" - Release amd64 20250901'; manifest = "cinnamon`t6.4`nnemo`t6.4" }
+        @{ id = 'mint-xfce-22'; what = 'an older Mint Xfce''s desktop'; info = 'Linux Mint 22.2 "Zara" - Release amd64'; manifest = "xfce4-session`t4.18" }
+        @{ id = 'mint-mate'; what = 'Mint 27''s words and its desktop'; info = 'Linux Mint 27 "Adrien" - Release amd64 20261214'; manifest = "mate-session-manager`t1.28" }
         @{ id = 'zorin'; what = 'Zorin OS''s words'; info = 'Zorin OS 18 Core 64-bit'; manifest = '' }
         @{ id = 'elementary'; what = 'elementary''s words'; info = 'elementary OS 8.1 "Circe" - Stable amd64'; manifest = '' }
         @{ id = 'pop'; what = 'Pop''s words'; info = 'Pop_OS 24.04 LTS amd64'; manifest = '' }
